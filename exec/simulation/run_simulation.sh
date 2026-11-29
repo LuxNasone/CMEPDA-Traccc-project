@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Runs the toy MC simulation and then the digitization of its events, with the
-# options of one configuration file (default: config/simulation.conf).
+# options of one configuration file (default: exec/simulation/simulation.conf).
 #
 # Usage: ./exec/run_simulation.sh [config file] [key=value ...]
 # Examples:
 #   ./exec/run_simulation.sh
-#   ./exec/run_simulation.sh config/simulation.conf gen-nparticles=500 output-directory=data/run_500
+#   ./exec/run_simulation.sh exec/simulation/simulation.conf gen-nparticles=500 output-directory=data/run_500
 #   pytest -q tests/ && for n in 10 50 100 500; do
-#       SKIP_TESTS=1 ./run_simulation.sh config/simulation.conf gen-nparticles=$n output-directory=data/run_$n
+#       SKIP_TESTS=1 ./run_simulation.sh exec/simulation/simulation.conf gen-nparticles=$n output-directory=data/run_$n
 #   done
 #
 # A key=value given on the command line replaces the value of that key in the
@@ -16,14 +16,14 @@
 # SKIP_TESTS=1 to skip them, e.g. inside a loop after the first run.
 set -euo pipefail
 
-config=config/simulation.conf
+config=exec/simulation/simulation.conf
 if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then
     config=$1
     shift
 fi
 overrides=("$@")
 
-toy_mc=$PWD/traccc-build/bin/traccc_toy_mc
+toy_mc=$PWD/sim-build/bin/traccc_toy_mc
 digitizer=$PWD/src/digitization/toy_digitize.py
 
 if [ ! -f "$config" ]; then
