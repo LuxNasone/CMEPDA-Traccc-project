@@ -12,13 +12,15 @@
  * With --write-spacepoints the spacepoints of every event are also written to
  * event<N>-spacepoints.csv, as input of the Hough transform (hough_reco).
  *
- * With --order=asc|desc|random|balanced the events are put in the shared
- * queue according to their number of cells (rows of event<N>-cells.csv,
- * counted before the event loop) or in a random order with a fixed seed, to
- * study how the order changes the use of the GPU when several events run at
- * the same time. balanced forms groups of as many events as threads, with
- * about the same total number of cells, one after the other in the queue.
- * The default, --order=input, keeps the order of the event numbers.
+ * With --groups=N the events are grouped by complexity: they are sorted by
+ * their number of cells (rows of event<N>-cells.csv, counted before the
+ * event loop) and split into N groups with the same number of events, from
+ * the largest to the smallest. The groups are processed one after the other,
+ * and all the threads wait for the end of a group before starting the next
+ * one, so the GPU only works on events of similar complexity at a time.
+ * With --group-threads=t1,...,tN every group has its own number of events
+ * processed at the same time (at most --threads). Without --groups the events
+ * are processed in input order, as one single group.
  */
 #pragma once
 
@@ -72,6 +74,7 @@
 // System include(s).
 #include <algorithm>
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -81,7 +84,6 @@
 #include <latch>
 #include <memory>
 #include <mutex>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -119,6 +121,7 @@ struct event_result {
     std::size_t event = 0;           ///< Event number
     unsigned int thread = 0;         ///< Thread (and stream) that processed it
     std::size_t queue_pos = 0;       ///< Position of the event in the queue
+    std::size_t group = 0;           ///< Complexity group (0 = largest events)
     std::size_t n_cells = 0;
     std::size_t n_measurements = 0;
     std::size_t n_spacepoints = 0;
@@ -401,69 +404,20 @@ class worker {
     std::unique_ptr<const traccc::Logger> m_log;
 };
 
-/// Order in which the events are put in the shared queue.
-enum class event_order {
-    input,       ///< Event number order (no balancing)
-    ascending,   ///< Fewest cells first
-    descending,  ///< Most cells first
-    random,      ///< Random order, fixed seed
-    balanced     ///< Groups of n_threads events with similar total cells
-};
-
-/**
- * @brief Name of an order, as written in the performance file.
- * @param order the order
- * @return "input", "asc", "desc", "random" or "balanced"
- */
-inline std::string_view order_name(event_order order) {
-    switch (order) {
-        case event_order::balanced:
-            return "balanced";
-        case event_order::ascending:
-            return "asc";
-        case event_order::descending:
-            return "desc";
-        case event_order::random:
-            return "random";
-        case event_order::input:
-            break;
-    }
-    return "input";
-}
-
-/**
- * @brief Reads the value of --order.
- * @param value "input", "asc", "desc", "random" or "balanced"
- * @throws std::invalid_argument for any other value
- * @return the order
- */
-inline event_order parse_order(std::string_view value) {
-    for (const event_order order :
-         {event_order::input, event_order::ascending, event_order::descending,
-          event_order::random, event_order::balanced}) {
-        if (value == order_name(order)) {
-            return order;
-        }
-    }
-    throw std::invalid_argument(
-        "--order must be input, asc, desc, random or balanced, not '" +
-        std::string(value) + "'");
-}
-
 /// Options of this program that the traccc option parser does not know.
 struct extra_options {
-    unsigned int n_threads = 1;               ///< --threads=N: events in parallel
-    bool write_spacepoints = false;           ///< --write-spacepoints
-    event_order order = event_order::input;   ///< --order=input|asc|desc|random|balanced
+    unsigned int n_threads = 1;        ///< --threads=N: events in parallel
+    bool write_spacepoints = false;    ///< --write-spacepoints
+    std::size_t n_groups = 0;          ///< --groups=N: complexity groups (0 = none)
+    /// --group-threads=t1,...,tN: events in parallel in every group (empty =
+    /// --threads for all the groups)
+    std::vector<unsigned int> group_threads;
 };
-
-/// Seed of --order=random: fixed, so that the same order can be repeated.
-inline constexpr std::uint64_t random_order_seed = 42u;
 
 /**
  * @brief Number of cells of an event: rows of event<N>-cells.csv, without
  *        the header. It is known before the reconstruction, so it can be
- *        used to order the events.
+ *        used to group the events by complexity.
  * @param directory input folder, as given to --input-directory
  * @param event event number
  * @throws std::runtime_error if the file cannot be opened
@@ -483,102 +437,51 @@ inline std::size_t count_cells(std::string_view directory, std::size_t event) {
 }
 
 /**
- * @brief Splits the events in groups of exactly @p group_size events with
- *        about the same total number of cells.
+ * @brief Groups the events by complexity.
  *
- * The groups are filled in rounds: in every round each group gets one event,
- * the largest event still free going to the group with the fewest cells so
- * far. Every group so mixes large and small events and has the same size,
- * so that the groups follow each other in the queue without overlapping.
- * The events that do not fill a whole group (the smallest ones, fewer than
- * group_size) form a last, shorter group.
+ * The events are sorted by decreasing number of cells and split into
+ * @p n_groups consecutive groups with the same number of events (the first
+ * groups get one event more when the division is not exact). Every group so
+ * holds events of similar complexity; group 0 has the largest ones. Events
+ * with the same number of cells keep their input order (stable sort), so the
+ * result is always the same.
  *
- * @param pos positions of the events, sorted by decreasing number of cells
- * @param cells number of cells of every event
- * @param group_size events per group (the threads, i.e. the events on the
- *        GPU at the same time); at least 1
- * @return the groups, each with its positions by decreasing number of cells
+ * @param events event numbers
+ * @param cells number of cells of every event (same length as events)
+ * @param n_groups number of groups; at least 1, at most the events
+ * @throws std::invalid_argument if the sizes do not match or n_groups is 0
+ * @return the groups, each with its event numbers by decreasing cells
  */
-inline std::vector<std::vector<std::size_t>> balanced_groups(
-    const std::vector<std::size_t>& pos, const std::vector<std::size_t>& cells,
-    std::size_t group_size) {
-    const std::size_t n_groups = pos.size() / group_size;
-    std::vector<std::vector<std::size_t>> groups(n_groups);
-    std::vector<std::size_t> total(n_groups, 0u);
-    std::vector<std::size_t> lightest(n_groups);
-    std::size_t next = 0;
-    for (std::size_t round = 0; round < group_size && n_groups > 0; ++round) {
-        // Groups from the lightest to the heaviest, ties in group order
-        for (std::size_t g = 0; g < n_groups; ++g) {
-            lightest[g] = g;
-        }
-        std::stable_sort(lightest.begin(), lightest.end(),
-                         [&](std::size_t a, std::size_t b) {
-                             return total[a] < total[b];
-                         });
-        for (const std::size_t g : lightest) {
-            groups[g].push_back(pos[next]);
-            total[g] += cells[pos[next]];
-            ++next;
-        }
-    }
-    if (next < pos.size()) {
-        groups.emplace_back(pos.begin() + static_cast<std::ptrdiff_t>(next), pos.end());
-    }
-    return groups;
-}
-
-/**
- * @brief Puts the events in the order in which the threads will take them.
- *        Events with the same number of cells keep their relative order
- *        (stable sort), so the result is always the same.
- * @param events event numbers, in input order
- * @param cells number of cells of every event (same length as events);
- *        not used by input and random
- * @param order the order
- * @param group_size events per group of balanced (the number of threads)
- * @return the event numbers in queue order
- */
-inline std::vector<std::size_t> order_events(std::vector<std::size_t> events,
-                                             const std::vector<std::size_t>& cells,
-                                             event_order order,
-                                             std::size_t group_size = 1u) {
-    if (order == event_order::input) {
-        return events;
-    }
-    if (order == event_order::random) {
-        std::mt19937_64 engine(random_order_seed);
-        std::shuffle(events.begin(), events.end(), engine);
-        return events;
-    }
+inline std::vector<std::vector<std::size_t>> group_by_complexity(
+    const std::vector<std::size_t>& events, const std::vector<std::size_t>& cells,
+    std::size_t n_groups) {
     if (cells.size() != events.size()) {
-        throw std::invalid_argument("order_events: one cell count per event needed");
+        throw std::invalid_argument("group_by_complexity: one cell count per event needed");
     }
-    // Sort the positions by number of cells, then read the events in that order
+    if (n_groups == 0) {
+        throw std::invalid_argument("group_by_complexity: at least one group needed");
+    }
+    n_groups = std::min(n_groups, std::max<std::size_t>(events.size(), 1u));
+
     std::vector<std::size_t> pos(events.size());
     for (std::size_t i = 0; i < pos.size(); ++i) {
         pos[i] = i;
     }
-    const bool ascending = (order == event_order::ascending);
     std::stable_sort(pos.begin(), pos.end(), [&](std::size_t a, std::size_t b) {
-        return ascending ? cells[a] < cells[b] : cells[a] > cells[b];
+        return cells[a] > cells[b];
     });
-    if (order == event_order::balanced) {
-        // One group after the other in the queue
-        std::vector<std::size_t> grouped;
-        grouped.reserve(pos.size());
-        for (const auto& group :
-             balanced_groups(pos, cells, std::max<std::size_t>(group_size, 1u))) {
-            grouped.insert(grouped.end(), group.begin(), group.end());
+
+    std::vector<std::vector<std::size_t>> groups(n_groups);
+    const std::size_t base = events.size() / n_groups;
+    const std::size_t remainder = events.size() % n_groups;
+    std::size_t next = 0;
+    for (std::size_t g = 0; g < n_groups; ++g) {
+        const std::size_t size = base + (g < remainder ? 1u : 0u);
+        for (std::size_t k = 0; k < size; ++k) {
+            groups[g].push_back(events[pos[next++]]);
         }
-        pos = std::move(grouped);
     }
-    std::vector<std::size_t> ordered;
-    ordered.reserve(events.size());
-    for (const std::size_t i : pos) {
-        ordered.push_back(events[i]);
-    }
-    return ordered;
+    return groups;
 }
 
 /**
@@ -586,7 +489,7 @@ inline std::vector<std::size_t> order_events(std::vector<std::size_t> events,
  * @tparam Backend Struct providing the algorithm types, the queue/stream,
  *         the memory resources and the magnetic field for one platform.
  * @param extra Options of this program: threads (events processed at the
- *        same time), spacepoint output, order of the events.
+ *        same time), spacepoint output, groups of complexity.
  */
 template <typename Backend>
 int run(const traccc::opts::detector& detector_opts,
@@ -681,26 +584,55 @@ int run(const traccc::opts::detector& detector_opts,
     const unsigned int n_threads = static_cast<unsigned int>(std::clamp<std::size_t>(
         events.size(), 1u, extra.n_threads));
 
-    // Order of the queue. The cells are counted here, before the event loop,
-    // so their reading is not part of the measured times. The groups of
-    // balanced have as many events as threads.
-    std::vector<std::size_t> cells;
-    if (extra.order != event_order::input && extra.order != event_order::random) {
+    // Groups of events. Without --groups, one group with all the events in
+    // input order. With --groups the cells are counted here, before the event
+    // loop, so their reading is not part of the measured times.
+    std::vector<std::vector<std::size_t>> groups;
+    if (extra.n_groups == 0) {
+        groups.push_back(events);
+    } else {
+        std::vector<std::size_t> cells;
         cells.reserve(events.size());
         for (const std::size_t event : events) {
             cells.push_back(count_cells(input_opts.directory, event));
         }
+        groups = group_by_complexity(events, cells, extra.n_groups);
     }
-    events = order_events(std::move(events), cells, extra.order, n_threads);
+
+    // Events processed at the same time in every group
+    std::vector<unsigned int> group_limit(groups.size(), n_threads);
+    if (!extra.group_threads.empty()) {
+        if (extra.group_threads.size() != groups.size()) {
+            throw std::invalid_argument("--group-threads needs one value per group (" +
+                                        std::to_string(groups.size()) + ")");
+        }
+        for (std::size_t g = 0; g < groups.size(); ++g) {
+            group_limit[g] = std::min(extra.group_threads[g], n_threads);
+        }
+    }
+
+    // The queue: the groups one after the other. group_begin[g] is the
+    // position of the first event of group g, group_begin[n_groups] the end.
+    std::vector<std::size_t> queue;
+    std::vector<std::size_t> group_begin{0};
+    for (std::size_t g = 0; g < groups.size(); ++g) {
+        queue.insert(queue.end(), groups[g].begin(), groups[g].end());
+        group_begin.push_back(queue.size());
+        TRACCC_INFO("Group " << g << ": " << groups[g].size() << " events, "
+                             << group_limit[g] << " at the same time");
+    }
 
     // One result slot per queue position: every thread writes only the slots
     // of its own events, so no lock is needed.
-    std::vector<event_result> results(events.size());
+    std::vector<event_result> results(queue.size());
 
-    TRACCC_INFO("Processing " << events.size() << " events with " << n_threads
-                              << " thread(s), order: " << order_name(extra.order));
+    TRACCC_INFO("Processing " << queue.size() << " events with " << n_threads
+                              << " thread(s) in " << groups.size() << " group(s)");
 
-    std::atomic<std::size_t> next_event{0};
+    // One counter per group: the next free event of that group
+    std::vector<std::atomic<std::size_t>> next_in_group(groups.size());
+    // All the threads wait here at the end of every group
+    std::barrier group_done(static_cast<std::ptrdiff_t>(n_threads));
     std::atomic<bool> failed{false};
     std::exception_ptr first_error;
     std::mutex error_mutex;
@@ -728,21 +660,29 @@ int run(const traccc::opts::detector& detector_opts,
         }
         ready.count_down();
         go.wait();
-        if (!w) {
-            return;
-        }
-        try {
-            while (!failed) {
-                const std::size_t i = next_event.fetch_add(1);
-                if (i >= events.size()) {
-                    break;
+        for (std::size_t g = 0; g < groups.size(); ++g) {
+            // Only the first group_limit[g] threads work on this group; the
+            // others (and a thread whose worker failed) just wait at the end
+            if (w && thread_id < group_limit[g]) {
+                try {
+                    while (!failed) {
+                        const std::size_t k = next_in_group[g].fetch_add(1);
+                        const std::size_t i = group_begin[g] + k;
+                        if (i >= group_begin[g + 1]) {
+                            break;
+                        }
+                        results[i] = w->process(queue[i], loop_start);
+                        results[i].thread = thread_id;
+                        results[i].queue_pos = i;
+                        results[i].group = g;
+                    }
+                } catch (...) {
+                    record_error();
                 }
-                results[i] = w->process(events[i], loop_start);
-                results[i].thread = thread_id;
-                results[i].queue_pos = i;
             }
-        } catch (...) {
-            record_error();
+            // Every thread arrives here for every group, even after an
+            // error, otherwise the others would wait forever
+            group_done.arrive_and_wait();
         }
     };
 
@@ -782,7 +722,7 @@ int run(const traccc::opts::detector& detector_opts,
                  "n_found_tracks,n_fitted_tracks,t_read_ms,t_h2d_ms,"
                  "t_clusterization_ms,t_spacepoints_ms,t_seeding_ms,"
                  "t_params_ms,t_finding_ms,t_fitting_ms,t_wall_ms,t_d2h_ms,"
-                 "n_threads,thread,t_start_ms,t_end_ms,order,queue_pos\n";
+                 "n_threads,thread,t_start_ms,t_end_ms,order,queue_pos,group\n";
 
     std::uint64_t n_cells = 0, n_measurements = 0, n_spacepoints = 0,
                   n_seeds = 0, n_found_tracks = 0, n_fitted_tracks = 0;
@@ -797,8 +737,8 @@ int run(const traccc::opts::detector& detector_opts,
                   << t.seeding << ',' << t.params << ',' << t.finding << ','
                   << t.fitting << ',' << t.wall << ',' << t.d2h << ','
                   << n_threads << ',' << r.thread << ',' << r.t_start << ','
-                  << r.t_end << ',' << order_name(extra.order) << ','
-                  << r.queue_pos << '\n';
+                  << r.t_end << ',' << (extra.n_groups > 0 ? "grouped" : "input")
+                  << ',' << r.queue_pos << ',' << r.group << '\n';
 
         n_cells += r.n_cells;
         n_measurements += r.n_measurements;
@@ -836,10 +776,10 @@ int run(const traccc::opts::detector& detector_opts,
     TRACCC_INFO("  Track fitting        " << total.fitting);
     TRACCC_INFO("  Wall time            " << total.wall);
     TRACCC_INFO("  D2H copy             " << total.d2h);
-    TRACCC_INFO("==> Event loop: " << loop_ms << " ms for " << events.size()
+    TRACCC_INFO("==> Event loop: " << loop_ms << " ms for " << queue.size()
                                    << " events with " << n_threads
                                    << " thread(s) -> "
-                                   << (loop_ms > 0. ? 1000. * static_cast<double>(events.size()) / loop_ms
+                                   << (loop_ms > 0. ? 1000. * static_cast<double>(queue.size()) / loop_ms
                                                     : 0.)
                                    << " events/s");
 
@@ -847,31 +787,54 @@ int run(const traccc::opts::detector& detector_opts,
 }
 
 /**
- * @brief Reads the value of --threads: a whole number of at least 1.
- * @param value the text after --threads
+ * @brief Reads a whole number of at least 1, the value of an option.
+ * @param value the text of the value
+ * @param option name of the option, for the error message
  * @throws std::invalid_argument if it is not a positive integer (std::stoul
  *         alone would accept "-1" and turn it into a huge number)
- * @return the number of threads
+ * @return the number
  */
-inline unsigned int parse_threads(std::string_view value) {
+inline unsigned int parse_positive(std::string_view value, std::string_view option) {
     if (value.empty() ||
         value.find_first_not_of("0123456789") != std::string_view::npos) {
-        throw std::invalid_argument("--threads needs a positive integer, not '" +
+        throw std::invalid_argument(std::string(option) + " needs a positive integer, not '" +
                                     std::string(value) + "'");
     }
     const unsigned long n = std::stoul(std::string(value));
     if (n == 0) {
-        throw std::invalid_argument("--threads must be at least 1");
+        throw std::invalid_argument(std::string(option) + " must be at least 1");
     }
     return static_cast<unsigned int>(n);
 }
 
 /**
+ * @brief Reads a comma separated list of positive integers, e.g. "8,16,32".
+ * @param value the text of the list
+ * @param option name of the option, for the error message
+ * @throws std::invalid_argument if an item is not a positive integer
+ * @return the numbers, in order
+ */
+inline std::vector<unsigned int> parse_positive_list(std::string_view value,
+                                                     std::string_view option) {
+    std::vector<unsigned int> numbers;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t comma = value.find(',', start);
+        numbers.push_back(parse_positive(value.substr(start, comma - start), option));
+        if (comma == std::string_view::npos) {
+            return numbers;
+        }
+        start = comma + 1;
+    }
+}
+
+/**
  * @brief Removes the options of this program from the command line, because
  *        the traccc option parser would refuse them, and returns their values:
- *        --threads=N (or --threads N), --write-spacepoints,
- *        --order=input|asc|desc|random|balanced (or --order X).
- * @throws std::invalid_argument for a wrong value or a missing one
+ *        --threads=N, --write-spacepoints, --groups=N, --group-threads=t1,...
+ *        (the values can also follow the option after a space).
+ * @throws std::invalid_argument for a wrong value or a missing one, or for
+ *         --group-threads without --groups or with a different number of values
  */
 inline extra_options extract_extra_options(int& argc, char* argv[]) {
     extra_options extra;
@@ -886,13 +849,21 @@ inline extra_options extract_extra_options(int& argc, char* argv[]) {
         }
         return argv[++i];
     };
+    const auto is_option = [](std::string_view arg, std::string_view name) {
+        return arg == name ||
+               (arg.size() > name.size() && arg.substr(0, name.size()) == name &&
+                arg[name.size()] == '=');
+    };
     int out = 1;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "--threads" || arg.rfind("--threads=", 0) == 0) {
-            extra.n_threads = parse_threads(value_of(arg, "--threads", i));
-        } else if (arg == "--order" || arg.rfind("--order=", 0) == 0) {
-            extra.order = parse_order(value_of(arg, "--order", i));
+        if (is_option(arg, "--threads")) {
+            extra.n_threads = parse_positive(value_of(arg, "--threads", i), "--threads");
+        } else if (is_option(arg, "--groups")) {
+            extra.n_groups = parse_positive(value_of(arg, "--groups", i), "--groups");
+        } else if (is_option(arg, "--group-threads")) {
+            extra.group_threads = parse_positive_list(
+                value_of(arg, "--group-threads", i), "--group-threads");
         } else if (arg == "--write-spacepoints") {
             extra.write_spacepoints = true;
         } else {
@@ -901,6 +872,21 @@ inline extra_options extract_extra_options(int& argc, char* argv[]) {
     }
     argc = out;
     argv[argc] = nullptr;
+
+    if (!extra.group_threads.empty()) {
+        if (extra.n_groups == 0) {
+            throw std::invalid_argument("--group-threads needs --groups");
+        }
+        if (extra.group_threads.size() != extra.n_groups) {
+            throw std::invalid_argument("--group-threads needs one value per group");
+        }
+        for (const unsigned int t : extra.group_threads) {
+            if (t > extra.n_threads) {
+                throw std::invalid_argument(
+                    "--group-threads values cannot exceed --threads");
+            }
+        }
+    }
     return extra;
 }
 
@@ -929,7 +915,8 @@ int main(int argc, char* argv[]) {
         std::string("Full Tracking Chain (") + Backend::name +
             ") [extra options: --threads=N (events in parallel), "
             "--write-spacepoints (spacepoints to CSV), "
-            "--order=input|asc|desc|random|balanced (order of the events)]",
+            "--groups=N (complexity groups), "
+            "--group-threads=t1,...,tN (events in parallel per group)]",
         {detector_opts, bfield_opts, input_opts, clusterization_opts,
          seeding_opts, seeding_gbts_opts, finding_opts, propagation_opts,
          performance_opts, fitting_opts, accelerator_opts},
