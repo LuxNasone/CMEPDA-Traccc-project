@@ -8,8 +8,11 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "traccc/bfield/construct_const_bfield.hpp"
@@ -46,6 +49,15 @@ using namespace traccc;
  * @param smearing_um : (double) resolution of the measurement, to be put to zero in simulation.conf (in um)
  * @param seed : (std::uint64_t) seed of the RNG 
  * @param traccc_args : (std::vector<std::string>) keys passed directly to traccc (ex. : gen-nparticles)
+ * @param barrel_radii : (std::vector<float>) radii of the barrel layers in mm, one per
+ *        layer (key barrel-radii); empty = the radii of the detray toy detector
+ * @param barrel_phi_modules : (std::vector<unsigned int>) modules in phi of every barrel
+ *        layer, same length as barrel_radii (key barrel-phi-modules)
+ * @param n_particles_min, n_particles_max : (std::size_t) range of the particles per
+ *        event, from gen-nparticles = <min>:<max>; both 0 when gen-nparticles is a
+ *        single number (fixed, passed to traccc)
+ * @param log_uniform_particles : (bool) distribution of the particles per event in the
+ *        range: log-uniform (default) or uniform (key gen-nparticles-dist)
  */
 
 struct toy_config {
@@ -56,7 +68,70 @@ struct toy_config {
   double smearing_um = 50.;
   std::uint64_t seed = 0u;
   std::vector<std::string> traccc_args;
+  std::vector<float> barrel_radii{};
+  std::vector<unsigned int> barrel_phi_modules{};
+  std::size_t n_particles_min = 0u;
+  std::size_t n_particles_max = 0u;
+  bool log_uniform_particles = true;
+
 };
+
+/**
+ * @brief Reads a positive integer, refusing signs, decimals and other characters
+ *        (std::stoul would turn "-5" into a huge number)
+ * @param text : (const std::string) the number
+ * @throws std::invalid_argument if text is not a positive integer
+ * @return the number
+ */
+std::size_t parse_positive(const std::string& text) {
+  const std::string item = utils::trim(text);
+  if (item.empty() ||
+      item.find_first_not_of("0123456789") != std::string::npos) {
+    throw std::invalid_argument("not a positive integer: " + text);
+  }
+  const std::size_t value = std::stoull(item);
+  if (value == 0u) {
+    throw std::invalid_argument("must be at least 1: " + text);
+  }
+  return value;
+}
+
+/**
+ * @brief Reads a range of particles per event, e.g. "10:10000"
+ * @param text : (const std::string) the range, <min>:<max>
+ * @throws std::invalid_argument if it is not two positive integers with min <= max
+ * @return the pair (min, max)
+ */
+std::pair<std::size_t, std::size_t> parse_particle_range(const std::string& text) {
+  const auto colon = text.find(':');
+  const std::size_t n_min = parse_positive(text.substr(0u, colon));
+  const std::size_t n_max = parse_positive(text.substr(colon + 1u));
+  if (n_max < n_min) {
+    throw std::invalid_argument("min > max in " + text);
+  }
+  return {n_min, n_max};
+}
+
+/**
+ * @brief Reads a comma separated list of numbers, e.g. "32, 60, 88"
+ * @tparam T type of the numbers
+ * @param text : (const std::string) the list
+ * @throws std::invalid_argument if an item is not a number
+ * @return the numbers, in order; empty items are skipped
+ */
+template <typename T>
+std::vector<T> parse_list(const std::string& text) {
+  std::vector<T> values;
+  std::stringstream stream(text);
+  std::string item;
+  while (std::getline(stream, item, ',')) {
+    item = utils::trim(item);
+    if (!item.empty()) {
+      values.push_back(static_cast<T>(std::stod(item)));
+    }
+  }
+  return values;
+}
 
 /**
  * @brief Reads the path of the configuration files, where the simulation parameters are set
@@ -98,6 +173,20 @@ toy_config read_config(const std::string& path) {
         cfg.smearing_um = std::stod(value);
       } else if (key == "seed") {
         cfg.seed = static_cast<std::uint64_t>(std::stoull(value));
+      } else if (key == "barrel-radii") {
+        cfg.barrel_radii = parse_list<float>(value);
+      } else if (key == "barrel-phi-modules") {
+        cfg.barrel_phi_modules = parse_list<unsigned int>(value);
+      } else if (key == "gen-nparticles" && value.find(':') != std::string::npos) {
+        // Range: drawn per event by the simulator, not passed to traccc (a
+        // single number still goes to traccc, as before)
+        std::tie(cfg.n_particles_min, cfg.n_particles_max) =
+            parse_particle_range(value);
+      } else if (key == "gen-nparticles-dist") {
+        if (value != "loguniform" && value != "uniform") {
+          throw std::invalid_argument("loguniform or uniform expected");
+        }
+        cfg.log_uniform_particles = (value == "loguniform");
       } else {
         cfg.traccc_args.push_back("--" + key + "=" + value);
       }
@@ -137,6 +226,25 @@ int simulate(const toy_config& cfg,
 
   detray::toy_det_config<scalar> toy_cfg{};
   toy_cfg.n_brl_layers(cfg.barrel).n_edc_layers(cfg.endcap);
+
+  // Custom barrel layers: radii and modules in phi from the configuration file.
+  // The lists of the toy detector start with the beampipe (radius 19 mm, no
+  // modules); the modules along z (14) are the ones of the toy detector
+  if (!cfg.barrel_radii.empty() || !cfg.barrel_phi_modules.empty()) {
+    if (cfg.barrel_radii.size() != cfg.barrel ||
+        cfg.barrel_phi_modules.size() != cfg.barrel) {
+      throw std::invalid_argument(
+          "barrel-radii and barrel-phi-modules need one value per barrel layer "
+          "(barrel = " + std::to_string(cfg.barrel) + ")");
+    }
+    const scalar mm = traccc::unit<scalar>::mm;
+    toy_cfg.m_barrel_layer_radii = {19.f * mm};
+    toy_cfg.m_barrel_binning = {{0u, 0u}};
+    for (std::size_t i = 0u; i < cfg.barrel_radii.size(); ++i) {
+      toy_cfg.m_barrel_layer_radii.push_back(cfg.barrel_radii[i] * mm);
+      toy_cfg.m_barrel_binning.push_back({cfg.barrel_phi_modules[i], 14u});
+    }
+  }
   toy_cfg.module_mat_thickness(0.11f * traccc::unit<scalar>::mm);
   const auto [det, name_map] =
       detray::build_toy_detector<traccc::default_algebra>(host_mr, toy_cfg);
@@ -181,6 +289,11 @@ int simulate(const toy_config& cfg,
   sim.get_config().propagation = propagation_opts;
 
   sim.get_config().seed_offset = cfg.seed * 1'000'000u;
+
+  // Mixed run: particles per event drawn in a range (0 = fixed number)
+  sim.get_config().n_particles_min = cfg.n_particles_min;
+  sim.get_config().n_particles_max = cfg.n_particles_max;
+  sim.get_config().log_uniform_particles = cfg.log_uniform_particles;
 
   sim.run();
 

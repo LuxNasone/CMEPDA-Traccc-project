@@ -18,11 +18,50 @@
 #include <detray/test/utils/random_scatterer.hpp>
 
 // System include(s).
-#include <limits>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <random>
+#include <stdexcept>
 
 namespace traccc {
+
+/**
+ * @brief Draws the number of particles of one event in [n_min, n_max].
+ *
+ * With @p log_uniform every decade has the same probability (as many events
+ * with 10-100 particles as with 1000-10000), so that a mixed run contains
+ * events of very different complexity; otherwise every value has the same
+ * probability. The draw depends only on @p seed, so the same event always
+ * gets the same number of particles (with the same standard library).
+ *
+ * @param n_min smallest number of particles (at least 1)
+ * @param n_max largest number of particles (at least n_min)
+ * @param log_uniform log-uniform (true) or uniform (false) distribution
+ * @param seed seed of this event
+ * @throws std::invalid_argument if the range is not valid
+ * @return the number of particles of the event
+ */
+inline std::size_t draw_n_particles(std::size_t n_min, std::size_t n_max,
+                                    bool log_uniform, std::uint64_t seed) {
+  if (n_min == 0u || n_max < n_min) {
+    throw std::invalid_argument("invalid range of particles per event");
+  }
+  // A constant is mixed into the seed, so that this generator does not start
+  // from the same state as the scatterer of the same event
+  std::mt19937_64 engine(seed ^ 0x9E3779B97F4A7C15ull);
+  if (!log_uniform) {
+    return std::uniform_int_distribution<std::size_t>(n_min, n_max)(engine);
+  }
+  // Uniform in log(n) over [n_min, n_max + 1), then rounded down
+  std::uniform_real_distribution<double> log_n(
+      std::log(static_cast<double>(n_min)),
+      std::log(static_cast<double>(n_max) + 1.));
+  const auto n = static_cast<std::size_t>(std::exp(log_n(engine)));
+  return std::clamp(n, n_min, n_max);
+}
 
 template <detray::concepts::detector detector_t, typename bfield_t,
           typename track_generator_t, typename writer_t>
@@ -38,6 +77,14 @@ struct seeded_simulator {
     traccc::pdg_particle<scalar_type> ptc_type{traccc::muon<scalar_type>()};
     /// Offset added to the event number for the random seeds
     std::uint64_t seed_offset = 0u;
+
+    /// Particles per event drawn at random in [n_particles_min,
+    /// n_particles_max] for every event; with n_particles_max = 0 every event
+    /// has the fixed number of particles of the track generator
+    std::size_t n_particles_min = 0u;
+    std::size_t n_particles_max = 0u;
+    /// Log-uniform (true) or uniform (false) distribution of the particles
+    bool log_uniform_particles = true;
 
     // Simulation setup
     bool do_energy_loss = true;
@@ -119,6 +166,14 @@ struct seeded_simulator {
       // Set random seed
       m_scatterer.set_seed(m_cfg.seed_offset + event_id);
       writer_state.set_seed(m_cfg.seed_offset + event_id);
+
+      // Mixed run: number of particles of this event. The generator reads
+      // it when the loop over its tracks starts
+      if (m_cfg.n_particles_max > 0u) {
+        m_track_generator->config().n_tracks(draw_n_particles(
+            m_cfg.n_particles_min, m_cfg.n_particles_max,
+            m_cfg.log_uniform_particles, m_cfg.seed_offset + event_id));
+      }
 
       auto actor_states = detray::tie(m_updater_state, m_scatterer,
                                       m_aborter_state, writer_state);

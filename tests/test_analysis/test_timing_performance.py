@@ -5,6 +5,7 @@ per run (run_<N>/logs/<backend>_performance.csv, run_<N>/hough/performance.csv).
 """
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -201,9 +202,42 @@ def test_sizes_only_for_traccc(tmp_path):
     assert row["n_seeds"] == pytest.approx(9.5)   # median of 8..11 (warm-up removed)
     assert row["n_measurements"] == 60 and row["n_found_tracks"] == 3
 
-    hough = pd.DataFrame({"n_spacepoints": [50.0], "t_reco_ms": [1.0],
-                          "t_reco_lo_ms": [1.0], "t_reco_hi_ms": [1.0]})
-    for column in perf.SIZE_VARIABLES:
-        assert perf.plot_time_vs({"hough": hough}, column) is None
-        traccc = hough.assign(**{column: [9.5]})
-        assert perf.plot_time_vs({"gpu": traccc, "hough": hough}, column) is not None
+
+
+def test_size_axes_mapping():
+    '''
+    @brief the extra x axes map spacepoints to the other sizes and back, also
+           beyond the measured runs, and are skipped for series without them
+    '''
+    sp = np.array([100., 1000., 10000.])
+    seeds = np.array([10., 300., 9000.])
+    assert perf.loglog_interp([1000.], sp, seeds)[0] == pytest.approx(300.)
+    # Back and forth, inside and outside the measured range
+    x = np.array([50., 500., 3000., 50000.])
+    back = perf.loglog_interp(perf.loglog_interp(x, sp, seeds), seeds, sp)
+    assert back == pytest.approx(x)
+
+    traccc = pd.DataFrame({"n_spacepoints": sp, "n_seeds": seeds,
+                           "t_reco_ms": 1.0, "t_reco_lo_ms": 1.0, "t_reco_hi_ms": 1.0})
+    hough = traccc.drop(columns="n_seeds")
+    assert list(perf.size_mappings({"gpu": traccc, "hough": hough})) == ["n_seeds"]
+    assert perf.size_mappings({"hough": hough}) == {}
+    assert perf.plot_time_and_throughput({"gpu": traccc, "hough": hough}) is not None
+
+
+def test_key_results():
+    '''
+    @brief key numbers: smallest and largest run and speed-up
+           (ratio of throughputs) with respect to the first series
+    '''
+    def series(rate):
+        return pd.DataFrame({"run": ["run_10", "run_100"], "particles": [10, 100],
+                             "events": [9, 9], "n_spacepoints": [50.0, 500.0],
+                             "t_reco_ms": [2.0, 8.0], "events_per_s": [rate, rate / 4],
+                             "t_seeding_ms": [0.5, 6.0], "t_finding_ms": [1.5, 2.0]})
+    results = perf.key_results({"1 thread": series(100.0), "4 threads": series(300.0)})
+    first, second = results.iloc[0], results.iloc[1]
+    assert first["t_small_ms"] == 2.0 and first["t_large_ms"] == 8.0
+    assert first["speedup"] == pytest.approx(1.0)
+    assert second["speedup"] == pytest.approx(3.0)
+    assert perf.plot_key_results(results) is not None
