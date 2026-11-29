@@ -11,6 +11,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "traccc/bfield/construct_const_bfield.hpp"
@@ -51,6 +53,11 @@ using namespace traccc;
  *        layer (key barrel-radii); empty = the radii of the detray toy detector
  * @param barrel_phi_modules : (std::vector<unsigned int>) modules in phi of every barrel
  *        layer, same length as barrel_radii (key barrel-phi-modules)
+ * @param n_particles_min, n_particles_max : (std::size_t) range of the particles per
+ *        event, from gen-nparticles = <min>:<max>; both 0 when gen-nparticles is a
+ *        single number (fixed, passed to traccc)
+ * @param log_uniform_particles : (bool) distribution of the particles per event in the
+ *        range: log-uniform (default) or uniform (key gen-nparticles-dist)
  */
 
 struct toy_config {
@@ -63,8 +70,47 @@ struct toy_config {
   std::vector<std::string> traccc_args;
   std::vector<float> barrel_radii{};
   std::vector<unsigned int> barrel_phi_modules{};
+  std::size_t n_particles_min = 0u;
+  std::size_t n_particles_max = 0u;
+  bool log_uniform_particles = true;
 
 };
+
+/**
+ * @brief Reads a positive integer, refusing signs, decimals and other characters
+ *        (std::stoul would turn "-5" into a huge number)
+ * @param text : (const std::string) the number
+ * @throws std::invalid_argument if text is not a positive integer
+ * @return the number
+ */
+std::size_t parse_positive(const std::string& text) {
+  const std::string item = utils::trim(text);
+  if (item.empty() ||
+      item.find_first_not_of("0123456789") != std::string::npos) {
+    throw std::invalid_argument("not a positive integer: " + text);
+  }
+  const std::size_t value = std::stoull(item);
+  if (value == 0u) {
+    throw std::invalid_argument("must be at least 1: " + text);
+  }
+  return value;
+}
+
+/**
+ * @brief Reads a range of particles per event, e.g. "10:10000"
+ * @param text : (const std::string) the range, <min>:<max>
+ * @throws std::invalid_argument if it is not two positive integers with min <= max
+ * @return the pair (min, max)
+ */
+std::pair<std::size_t, std::size_t> parse_particle_range(const std::string& text) {
+  const auto colon = text.find(':');
+  const std::size_t n_min = parse_positive(text.substr(0u, colon));
+  const std::size_t n_max = parse_positive(text.substr(colon + 1u));
+  if (n_max < n_min) {
+    throw std::invalid_argument("min > max in " + text);
+  }
+  return {n_min, n_max};
+}
 
 /**
  * @brief Reads a comma separated list of numbers, e.g. "32, 60, 88"
@@ -131,6 +177,16 @@ toy_config read_config(const std::string& path) {
         cfg.barrel_radii = parse_list<float>(value);
       } else if (key == "barrel-phi-modules") {
         cfg.barrel_phi_modules = parse_list<unsigned int>(value);
+      } else if (key == "gen-nparticles" && value.find(':') != std::string::npos) {
+        // Range: drawn per event by the simulator, not passed to traccc (a
+        // single number still goes to traccc, as before)
+        std::tie(cfg.n_particles_min, cfg.n_particles_max) =
+            parse_particle_range(value);
+      } else if (key == "gen-nparticles-dist") {
+        if (value != "loguniform" && value != "uniform") {
+          throw std::invalid_argument("loguniform or uniform expected");
+        }
+        cfg.log_uniform_particles = (value == "loguniform");
       } else {
         cfg.traccc_args.push_back("--" + key + "=" + value);
       }
@@ -233,6 +289,11 @@ int simulate(const toy_config& cfg,
   sim.get_config().propagation = propagation_opts;
 
   sim.get_config().seed_offset = cfg.seed * 1'000'000u;
+
+  // Mixed run: particles per event drawn in a range (0 = fixed number)
+  sim.get_config().n_particles_min = cfg.n_particles_min;
+  sim.get_config().n_particles_max = cfg.n_particles_max;
+  sim.get_config().log_uniform_particles = cfg.log_uniform_particles;
 
   sim.run();
 
