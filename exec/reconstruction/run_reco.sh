@@ -21,7 +21,7 @@
 # To run on a given GPU, select it with CUDA_VISIBLE_DEVICES (and
 # CUDA_DEVICE_ORDER=PCI_BUS_ID, so that its number is the one of nvidia-smi).
 #
-# The traccc options are read from config/reco.conf (or from the file in the
+# The traccc options are read from exec/reconstruction/reco.conf (or from the file in the
 # RECO_CONFIG variable). RECO_OUT/reco_<backend> is the folder the program
 # writes to, i.e. RECO_DATA_DIR in CMake (default: results).
 set -euo pipefail
@@ -61,7 +61,7 @@ for arg in "${extra[@]+"${extra[@]}"}"; do
 done
 
 app=reco-build/bin/traccc_reco_${backend}
-config=${RECO_CONFIG:-config/reco.conf}
+config=${RECO_CONFIG:-exec/reconstruction/reco.conf}
 reco_out=${RECO_OUT:-results}/reco_${backend}
 results=results/reco/$threads_dir
 
