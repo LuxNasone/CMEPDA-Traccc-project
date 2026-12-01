@@ -63,7 +63,17 @@ jobs:
       - name: Build the documentation
         id: doxygen
         run: |
-          # ... (invariato)
+          # Output folder from the Doxyfile: OUTPUT_DIRECTORY/HTML_OUTPUT.
+          # Doxygen does not create missing parent folders, so they are made here.
+          value() { grep -E "^[[:space:]]*$1[[:space:]]*=" Doxyfile | tail -n 1 | cut -d= -f2- | xargs; }
+          out=$(value OUTPUT_DIRECTORY)
+          html=$(value HTML_OUTPUT)
+          out=${out:-.}
+          html_dir="$out/${html:-html}"
+          mkdir -p "$out"
+          doxygen Doxyfile
+          test -f "$html_dir/index.html" || { echo "No $html_dir/index.html"; exit 1; }
+          echo "html=$html_dir" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ steps.doxygen.outputs.html }}
