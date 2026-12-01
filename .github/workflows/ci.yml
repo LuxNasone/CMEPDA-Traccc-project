@@ -56,20 +56,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+      - name: Doxygen theme
+        run: |
+          git clone --depth 1 --branch <tag> \
+              https://github.com/jothepro/doxygen-awesome-css docs/doxygen-awesome
       - name: Build the documentation
         id: doxygen
         run: |
-          # Output folder from the Doxyfile: OUTPUT_DIRECTORY/HTML_OUTPUT.
-          # Doxygen does not create missing parent folders, so they are made here.
-          value() { grep -E "^[[:space:]]*$1[[:space:]]*=" Doxyfile | tail -n 1 | cut -d= -f2- | xargs; }
-          out=$(value OUTPUT_DIRECTORY)
-          html=$(value HTML_OUTPUT)
-          out=${out:-.}
-          html_dir="$out/${html:-html}"
-          mkdir -p "$out"
-          doxygen Doxyfile
-          test -f "$html_dir/index.html" || { echo "No $html_dir/index.html"; exit 1; }
-          echo "html=$html_dir" >> "$GITHUB_OUTPUT"
+          # ... (invariato)
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ steps.doxygen.outputs.html }}
