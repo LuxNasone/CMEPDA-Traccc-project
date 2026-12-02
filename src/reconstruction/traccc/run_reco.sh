@@ -8,12 +8,12 @@
 #   spacepoints/                    event*-spacepoints.csv (with --write-spacepoints)
 # The temporary folder RECO_OUT/reco_<backend> is removed at the end.
 #
-# Usage: ./exec/run_reco.sh <cpu|gpu> <data folder>... [-- extra traccc options]
+# Usage: ./src/reconstruction/traccc/run_reco.sh <cpu|gpu> <data folder>... [-- extra options]
 # Examples:
-#   ./exec/run_reco.sh gpu data/data/run_10
-#   ./exec/run_reco.sh gpu data/data/run_*
-#   ./exec/run_reco.sh gpu data/data/run_* -- --input-events=5
-#   ./exec/run_reco.sh gpu data/data/run_* -- --input-events=100 --threads=4
+#   ./src/reconstruction/traccc/run_reco.sh gpu data/run_10
+#   ./src/reconstruction/traccc/run_reco.sh gpu data/run_*
+#   ./src/reconstruction/traccc/run_reco.sh gpu data/run_* -- --input-events=5
+#   ./src/reconstruction/traccc/run_reco.sh gpu data/run_* -- --input-events=100 --threads=4
 #
 # N is the value of --threads (1 if not given), so that runs with a different
 # number of threads do not overwrite each other.
@@ -21,8 +21,9 @@
 # To run on a given GPU, select it with CUDA_VISIBLE_DEVICES (and
 # CUDA_DEVICE_ORDER=PCI_BUS_ID, so that its number is the one of nvidia-smi).
 #
-# The traccc options are read from exec/reconstruction/reco.conf (or from the file in the
-# RECO_CONFIG variable). RECO_OUT/reco_<backend> is the folder the program
+# The traccc options are read from src/reconstruction/traccc/reco.conf (or from the
+# file in the RECO_CONFIG variable). The programs are taken from
+# PROJECT_BUILD_DIR/bin (default build/bin, where src/build.sh writes them). RECO_OUT/reco_<backend> is the folder the program
 # writes to, i.e. RECO_DATA_DIR in CMake (default: results).
 set -euo pipefail
 
@@ -60,8 +61,8 @@ for arg in "${extra[@]+"${extra[@]}"}"; do
     esac
 done
 
-app=reco-build/bin/traccc_reco_${backend}
-config=${RECO_CONFIG:-exec/reconstruction/reco.conf}
+app=${PROJECT_BUILD_DIR:-build}/bin/traccc_reco_${backend}
+config=${RECO_CONFIG:-src/reconstruction/traccc/reco.conf}
 reco_out=${RECO_OUT:-results}/reco_${backend}
 results=results/reco/$threads_dir
 

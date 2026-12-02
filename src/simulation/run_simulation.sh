@@ -1,29 +1,32 @@
 #!/usr/bin/env bash
 # Runs the toy MC simulation and then the digitization of its events, with the
-# options of one configuration file (default: exec/simulation/simulation.conf).
+# options of one configuration file (default: src/simulation/simulation.conf).
 #
-# Usage: ./exec/run_simulation.sh [config file] [key=value ...]
+# Usage: ./src/simulation/run_simulation.sh [config file] [key=value ...]
 # Examples:
-#   ./exec/run_simulation.sh
-#   ./exec/run_simulation.sh exec/simulation/simulation.conf gen-nparticles=500 output-directory=data/run_500
+#   ./src/simulation/run_simulation.sh
+#   ./src/simulation/run_simulation.sh src/simulation/simulation.conf gen-nparticles=500 output-directory=run_500
 #   pytest -q tests/ && for n in 10 50 100 500; do
-#       SKIP_TESTS=1 ./run_simulation.sh exec/simulation/simulation.conf gen-nparticles=$n output-directory=data/run_$n
+#       SKIP_TESTS=1 ./src/simulation/run_simulation.sh src/simulation/simulation.conf \
+#           gen-nparticles=$n output-directory=run_$n
 #   done
 #
 # A key=value given on the command line replaces the value of that key in the
 # configuration file. The output folder is data/<output-directory>.
 # Before the simulation the tests of the digitization (tests/) are run; set
 # SKIP_TESTS=1 to skip them, e.g. inside a loop after the first run.
+# The toy MC is taken from PROJECT_BUILD_DIR/bin (default build/bin, where
+# src/build.sh writes it).
 set -euo pipefail
 
-config=exec/simulation/simulation.conf
+config=src/simulation/simulation.conf
 if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then
     config=$1
     shift
 fi
 overrides=("$@")
 
-toy_mc=$PWD/sim-build/bin/traccc_toy_mc
+toy_mc=$PWD/${PROJECT_BUILD_DIR:-build}/bin/traccc_toy_mc
 digitizer=$PWD/src/digitization/toy_digitize.py
 
 if [ ! -f "$config" ]; then

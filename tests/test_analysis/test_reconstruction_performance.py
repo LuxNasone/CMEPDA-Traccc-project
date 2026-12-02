@@ -241,6 +241,18 @@ def test_find_runs(tmp_path):
     assert [(r[1], r[2]) for r in runs] == [("run_10", 10), ("run_500", 500)]
 
 
+def test_find_runs_layout_of_run_reco(tmp_path):
+    '''@brief run_<N>/tracks (run_reco.sh) and run_<N>/hough are found too'''
+    for run in ("run_10", "run_500"):
+        write_event(tmp_path / "data" / run, tmp_path / "reco" / "threads_1" / run / "tracks")
+    write_event(tmp_path / "data" / "run_10", tmp_path / "hough" / "threads_1" / "run_10" / "hough")
+    runs = rp.find_runs([str(tmp_path / "reco"), str(tmp_path / "hough")], tmp_path / "data")
+    assert [(r[0], r[1], r[2]) for r in runs] == [("threads_1", "run_10", 10),
+                                                  ("threads_1", "run_10", 10),
+                                                  ("threads_1", "run_500", 500)]
+    assert {r[3].name for r in runs} == {"tracks", "hough"}
+
+
 def run_script(*args):
     '''@brief runs the analysis as a program, without a display'''
     env = dict(os.environ, MPLBACKEND="Agg")

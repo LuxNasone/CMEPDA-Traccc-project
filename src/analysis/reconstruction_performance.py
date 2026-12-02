@@ -28,10 +28,11 @@ Rates and efficiencies have Clopper-Pearson (exact binomial) 68% intervals.
 
 Usage::
 
-    python src/analysis/reconstruction_performance.py --tracks data/reco_gpu \\
-        --truth data/run_7layers/run_1000
-    python src/analysis/reconstruction_performance.py results/reco_traccc \\
-        --data data/run_7layers --jobs 8
+    python src/analysis/reconstruction_performance.py \\
+        --tracks data/GPU/layers_7/reco_traccc/threads_1/run_1000/tracks \\
+        --truth data/simulation/layers_7/run_1000
+    python src/analysis/reconstruction_performance.py data/GPU/layers_7/reco_traccc/threads_1 \\
+        --data data/simulation/layers_7 --jobs 8
 """
 
 import argparse
@@ -48,8 +49,13 @@ from scipy import stats
 from common import (clopper_pearson, gaussian_core_fit, robust_width, save_plots,
                     save_provenance, tqdm)
 
-## Name of the track folders written by run_reco.sh: <backend>_run_<N>_tracks
+## Name of the track folders of the old layout: <backend>_run_<N>_tracks
 TRACKS_FOLDER = re.compile(r"(?P<backend>\w+?)_(?P<run>run_(?P<n>\d+))_tracks")
+
+## Run folder of the layout of run_reco.sh (run_<N>/tracks) and of the Hough
+## transform (run_<N>/hough)
+RUN_FOLDER = re.compile(r"run_(?P<n>\d+)")
+TRACK_SUBFOLDERS = ("tracks", "hough")
 
 ## Name of the event files: event000000003-<kind>.csv
 EVENT_FILE = re.compile(r"event(\d+)-tracks\.csv")
@@ -1149,6 +1155,37 @@ def export_root(path, tables):
     print(f"Trees {', '.join(tables)} saved in {path}")
 
 
+def track_folder_run(path):
+    """Run name and particles of a folder of reconstructed tracks.
+
+    Two layouts: ``<backend>_run_<N>_tracks`` and ``run_<N>/tracks`` (or
+    ``run_<N>/hough``), the one of ``run_reco.sh``.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+
+    Returns
+    -------
+    (str, int) or None
+        ``None`` if the folder follows neither layout.
+
+    Examples
+    --------
+    >>> track_folder_run(Path("threads_1/run_500/tracks"))
+    ('run_500', 500)
+    >>> track_folder_run(Path("reco/gpu_run_10_tracks"))
+    ('run_10', 10)
+    """
+    match = TRACKS_FOLDER.fullmatch(path.name)
+    if match:
+        return match["run"], int(match["n"])
+    match = RUN_FOLDER.fullmatch(path.parent.name)
+    if path.name in TRACK_SUBFOLDERS and match:
+        return path.parent.name, int(match["n"])
+    return None
+
+
 def find_runs(folders, data_root):
     """Find the track folders and their truth folders.
 
@@ -1168,18 +1205,22 @@ def find_runs(folders, data_root):
     found = []
     for folder in map(Path, folders):
         candidates = [folder] + sorted(folder.rglob("*_tracks"))
-        for path in candidates:
-            match = TRACKS_FOLDER.fullmatch(path.name)
-            if not (path.is_dir() and match):
+        candidates += sorted(p for sub in TRACK_SUBFOLDERS for p in folder.rglob(f"run_*/{sub}"))
+        for path in dict.fromkeys(candidates):
+            run = track_folder_run(path)
+            if not (path.is_dir() and run):
                 continue
-            truth = data_root / match["run"]
+            truth = data_root / run[0]
             if not truth.is_dir():
                 print(f"Skipped {path}: no truth folder {truth}")
                 continue
-            series = path.parent.name if path.parent != folder.parent else folder.name
-            found.append((series, match["run"], int(match["n"]), path, truth))
+            # The series is the folder above the run: threads_N for run_reco.sh
+            above = path.parent.parent if path.name in TRACK_SUBFOLDERS else path.parent
+            series = above.name if above != folder.parent else folder.name
+            found.append((series, run[0], run[1], path, truth))
     if not found:
-        raise SystemExit("No <backend>_run_<N>_tracks folders found (see exec/run_reco.sh)")
+        raise SystemExit("No run_<N>/tracks or <backend>_run_<N>_tracks folders found "
+                         "(see src/reconstruction/traccc/run_reco.sh)")
     return sorted(found, key=lambda r: (r[0], r[2]))
 
 
@@ -1198,11 +1239,13 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Efficiency, fake rate, resolution and fit "
                                                  "quality of the reconstructed tracks.")
     parser.add_argument("folders", nargs="*",
-                        help="results folders with <backend>_run_<N>_tracks subfolders")
+                        help="results folders with run_<N>/tracks (or run_<N>/hough, or "
+                             "<backend>_run_<N>_tracks) subfolders")
     parser.add_argument("--data", type=Path,
-                        help="folder with the simulated runs (run_<N>), e.g. data/run_7layers")
+                        help="folder with the simulated runs (run_<N>), e.g. "
+                             "data/simulation/layers_7")
     parser.add_argument("--tracks", type=Path,
-                        help="single run: folder with its tracks, e.g. data/reco_gpu")
+                        help="single run: folder with its tracks, e.g. .../threads_1/run_10/tracks")
     parser.add_argument("--truth", type=Path,
                         help="single run: its simulated run folder")
     parser.add_argument("--tolerance-mm", type=float, default=0.25,

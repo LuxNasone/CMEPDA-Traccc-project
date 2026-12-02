@@ -6,8 +6,10 @@ so they are digitized in parallel by a pool of processes, one event per task.
 The cells do not depend on the number of processes.
 
 Usage:
-    python src/digitize/toy_digitize.py <event folder> [--config config/digitize.conf]
-                                                       [--workers N]
+    python src/digitization/toy_digitize.py <event folder> [--config FILE] [--workers N]
+
+run_simulation.sh gives it the [digitization] section of
+src/simulation/simulation.conf; without --config every key has its default.
 '''
 
 import argparse
@@ -203,8 +205,9 @@ def digitize_folder(folder, output, config, workers=1):
 def main():
     parser = argparse.ArgumentParser(description="Digitizes the measurements of the toy MC.")
     parser.add_argument("folder", type=Path, help="folder with the -measurements.csv files")
-    parser.add_argument("--config", type=Path, default=Path("config/digitize.conf"),
-                        help="configuration file")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="configuration file, one key = value per line "
+                             "(default: the default value of every key)")
     parser.add_argument("--output", type=Path, default=None,
                         help="folder of the cells (default: the event folder)")
     parser.add_argument("--log-file", type=Path, default=Path("logs/toy_digitize.log"),
@@ -222,7 +225,8 @@ def main():
     if not args.folder.is_dir():
         parser.error(f"folder not found: {args.folder}")
     try:
-        config = read_config(args.config)
+        config = (read_config(args.config) if args.config is not None
+                  else {key: default for key, (_, default) in CONFIG_KEYS.items()})
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

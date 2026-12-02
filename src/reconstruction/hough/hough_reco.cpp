@@ -16,7 +16,7 @@
  * traccc_reco (reco.hpp). The algorithm itself runs on one thread per event.
  *
  * Usage:
- *   hough_reco <spacepoints folder> [--config config/hough.conf]
+ *   hough_reco <spacepoints folder> [--config src/reconstruction/hough/hough.conf]
  *              [--output folder] [--threads N]
  */
 
@@ -213,7 +213,7 @@ event_result process_event(std::size_t event, const std::filesystem::path& path,
  * @return 0 on success, 1 on a wrong command line or an error.
  */
 int main(int argc, char* argv[]) {
-    std::filesystem::path input, config_path = "config/hough.conf",
+    std::filesystem::path input, config_path = "src/reconstruction/hough/hough.conf",
                                  output = RECO_DATA_DIR "/reco_hough";
     std::string threads_arg = "1";
     for (int i = 1; i < argc; ++i) {
@@ -235,7 +235,8 @@ int main(int argc, char* argv[]) {
     }
     if (input.empty()) {
         std::cerr << "Usage: " << argv[0] << " <spacepoints folder> "
-                  << "[--config config/hough.conf] [--output folder] [--threads N]\n";
+                  << "[--config src/reconstruction/hough/hough.conf] [--output folder] "
+                  << "[--threads N]\n";
         return 1;
     }
 

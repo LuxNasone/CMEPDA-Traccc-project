@@ -215,7 +215,8 @@ def draw_hit_density(hits, view, n_events):
     '''
     fig, ax = plt.subplots(figsize=(6.5, 6) if view == "xy" else (8, 5))
     x, y = (hits["tx"], hits["ty"]) if view == "xy" else (hits["tz"], hits["r"])
-    _, _, _, image = ax.hist2d(x, y, bins=400, norm=colors.LogNorm(), cmap="magma")
+    _, _, _, image = ax.hist2d(x, y, bins=400, norm=colors.LogNorm(), cmap="magma",
+                               rasterized=True)   # an image in the PDF, not 160000 paths
     if view == "xy":
         ax.set_aspect("equal")
     ax.set_xlabel("x [mm]" if view == "xy" else "z [mm]")
@@ -239,7 +240,7 @@ def draw_layer_map(hits, modules, radius, index, n_events):
     layer = hits[hits["geometry_id"].isin(modules)]
     fig, ax = plt.subplots(figsize=(8, 4.5))
     _, _, _, image = ax.hist2d(layer["tz"], layer["phi"], bins=(200, 360),
-                               cmap="viridis", cmin=1)
+                               cmap="viridis", cmin=1, rasterized=True)
     ax.set_xlabel("z [mm]")
     ax.set_ylabel("phi [rad]")
     ax.set_title(f"Barrel layer {index} (r = {radius:.0f} mm): {len(modules)} modules, "
@@ -265,7 +266,8 @@ def draw_occupancy(cells, modules, index, n_events):
     n0, n1 = int(cells["channel0"].max()) + 1, int(cells["channel1"].max()) + 1
     _, _, _, image = ax.hist2d(layer["channel0"], layer["channel1"],
                                bins=(min(n0, 120), min(n1, 400)),
-                               range=((0, n0), (0, n1)), cmap="viridis", cmin=1)
+                               range=((0, n0), (0, n1)), cmap="viridis", cmin=1,
+                               rasterized=True)
     ax.set_xlabel("pixel column (channel0)")
     ax.set_ylabel("pixel row (channel1)")
     ax.set_title(f"Layer {index}: occupancy of {len(modules)} modules, {n_events} events\n"

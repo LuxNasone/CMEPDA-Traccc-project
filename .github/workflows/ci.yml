@@ -1,10 +1,10 @@
 # Continuous integration: runs at every push and pull request.
 #   tests  - the Python tests (digitization and analysis), with pytest
 #   lint   - Python: real errors make it fail, style issues are only reported
-#   shell  - syntax and shellcheck errors of the scripts in exec/
+#   shell  - syntax and shellcheck errors of the shell scripts (src/)
 #   docs   - Doxygen documentation, published on GitHub Pages from main
 # The C++ programs are not built here: they need ACTS, traccc and a CUDA GPU
-# (see exec/build.sh).
+# (see src/build.sh).
 name: CI
 
 on:

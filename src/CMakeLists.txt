@@ -1,5 +1,5 @@
 # Build of all the C++ programs of the project, against an installed traccc
-# (see exec/build.sh, which installs it in traccc-install/):
+# (see src/build.sh, which installs it in traccc-install/):
 #   simulation/      traccc_toy_mc      toy MC simulation
 #   reconstruction/  traccc_reco_gpu    traccc on the GPU (CUDA)
 #                    traccc_reco_cpu    traccc on the CPU (Alpaka)

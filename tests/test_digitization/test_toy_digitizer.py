@@ -55,7 +55,7 @@ def test_invalid_lines(tmp_path, text):
 
 def digitization_section(path):
     '''
-    Lines of the [digitization] section of config/simulation.conf, plus the seed
+    Lines of the [digitization] section of src/simulation/simulation.conf, plus the seed
     of the [common] section: the file that run_simulation.sh gives to toy_digitize.
     '''
     section, lines = None, []
@@ -70,7 +70,7 @@ def digitization_section(path):
 
 
 def test_project_config_is_valid(tmp_path):
-    path = Path(__file__).resolve().parents[2] /"exec" / "simulation" / "simulation.conf"
+    path = Path(__file__).resolve().parents[2] / "src" / "simulation" / "simulation.conf"
     text = digitization_section(path)
     assert "pitch-um" in text  # the [digitization] section was found
     build_digitizer(read_config(write_config(tmp_path / "c.conf", text)))

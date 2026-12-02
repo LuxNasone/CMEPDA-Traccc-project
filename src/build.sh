@@ -13,7 +13,7 @@
 # needed by the installation): it takes a while. The next runs only
 # recompile what changed.
 #
-# Usage (from any folder):  ./exec/build.sh
+# Usage (from any folder):  ./src/build.sh
 #
 # Settings, through environment variables (defaults in brackets):
 #   CUDA_ROOT    CUDA installation  [/usr/local/cuda-13.0]
@@ -24,7 +24,7 @@
 #   PROJECT_BUILD_DIR  build folder of the project programs  [build]
 #   JOBS         parallel jobs      [number of cores]
 #   RECONFIGURE  1 = run the CMake configuration again [0]
-# Example: CUDA_ROOT=/usr/local/cuda-12.4 JOBS=4 ./exec/build.sh
+# Example: CUDA_ROOT=/usr/local/cuda-12.4 JOBS=4 ./src/build.sh
 set -euo pipefail
 
 # ACTS version the project was developed with.

@@ -37,7 +37,7 @@
 
 namespace hough {
 
-/// Parameters of the Hough transform and of the fit (see config/hough.conf).
+/// Parameters of the Hough transform and of the fit (see src/reconstruction/hough/hough.conf).
 struct config {
     double cot_theta_bin = 0.1;         ///< Width of a z/r slice of the hits
     double phi_bin_deg = 0.5;           ///< Width of a phi0 cell, in degrees
@@ -336,7 +336,7 @@ inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hi
 
 /**
  * @brief Reads a configuration file of "key = value" lines ("#" for comments).
- * @param path File to read, e.g. config/hough.conf
+ * @param path File to read, e.g. src/reconstruction/hough/hough.conf
  * @return The configuration; missing keys keep their default value.
  * @throws std::runtime_error if the file cannot be read, or a line, a key or
  *         a value is not valid.
