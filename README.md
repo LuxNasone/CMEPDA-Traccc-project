@@ -2,10 +2,6 @@
 
 [![CI](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml/badge.svg)](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml)
 
-- [Simulation](@ref simulation)
-- [Reconstruction](@ref reconstruction)
-- [Analysis](@ref analysis)
-
 ## Brief description
 
 This project measures the performance of the [traccc](https://github.com/acts-project/traccc)
@@ -27,8 +23,7 @@ formation, seeding, track finding, track fitting) on each event.
 
 ACTS & traccc : `src/build.sh` takes care of them.
 
-## Poject build
-
+## Project build
 
 Starting from a clone, the script
 

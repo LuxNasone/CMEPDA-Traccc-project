@@ -1,4 +1,4 @@
-# Reconstruction {#reconstruction}
+# Reconstruction
 
 # Compilation
 
