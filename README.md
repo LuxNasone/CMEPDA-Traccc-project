@@ -2,10 +2,6 @@
 
 [![CI](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml/badge.svg)](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml)
 
-- [Simulation](src/simulation/README.md)
-- [Reconstruction](src/reconstruction/README.md)
-- [Analysis](src/analysis/README.md)
-
 ## Brief description
 
 This project measures the performance of the [traccc](https://github.com/acts-project/traccc)
