@@ -156,7 +156,7 @@ class Cache:
         try:
             with open(self.path(name), "rb") as file:
                 header = pickle.load(file)
-        except (OSError, pickle.UnpicklingError, EOFError, AttributeError, ImportError):
+        except Exception:  # pylint: disable=broad-exception-caught
             return None
         if not isinstance(header, dict) or header.get("format") != CACHE_FORMAT:
             return None
@@ -214,7 +214,11 @@ class Cache:
                     self.misses.append(name)
                     return None
                 value = pickle.load(file)
-        except (OSError, pickle.UnpicklingError, EOFError, AttributeError, ImportError):
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # Unpickling can raise anything, e.g. a TypeError when the item
+            # was written by another version of pandas: recompute it.
+            if not isinstance(error, (OSError, EOFError)):
+                LOGGER.warning("%s unreadable in cache, recomputing: %s", name, error)
             self.misses.append(name)
             return None
         self.hits.append(name)

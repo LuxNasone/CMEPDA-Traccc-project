@@ -540,7 +540,7 @@ def finish_legend(ax, fontsize=7):
     fontsize : int, optional
     """
     if ax.get_legend_handles_labels()[1]:
-        ax.legend(fontsize=fontsize)
+        ax.legend(fontsize=fontsize, handlelength=3)
 
 
 def binned_efficiency(particles, column, edges):
@@ -800,13 +800,13 @@ def plot_results_table(summary):
     return draw_table(summary, RESULT_ROWS, "Physics performance: key results", note)
 
 
-def zoomed_limits(low, high, min_span=0.04, max_value=1.0):
+def zoomed_limits(low, high, min_span=0.01, max_value=1.0):
     """Y range of an efficiency plot around its points.
 
     Parameters
     ----------
     low, high : list of float
-        Lowest and highest point (with its error) of every run.
+        Lowest and highest point of every run.
     min_span : float, optional
         Smallest range shown.
     max_value : float, optional
@@ -850,23 +850,21 @@ def plot_binned(runs, column, edges, xlabel, name, log_x=False):
     fig, ax = plt.subplots(figsize=(7, 5))
     low, high = [], []
     for label, particles in runs:
-        x, eff, err = binned_efficiency(particles, column, edges)
-        lo, hi = err
-        bars = ax.errorbar(x, eff, yerr=err, marker="o", ms=3, capsize=2,
-                           label=legend_text(label))
+        x, eff, _ = binned_efficiency(particles, column, edges)
+        (line,) = ax.plot(x, eff, marker="o", ms=3, label=legend_text(label, "binned"))
         rec = particles[particles["reconstructable"]]
         if len(rec):
-            ax.axhline(rec["found"].mean(), color=bars[0].get_color(), lw=0.8, ls="--",
+            ax.axhline(rec["found"].mean(), color=line.get_color(), lw=0.8, ls="--",
                        label=legend_text(label, f"integrated {rec['found'].mean():.3f}"))
         good = np.isfinite(eff)
-        low.append(np.min((eff - lo)[good]) if good.any() else np.nan)
-        high.append(np.max((eff + hi)[good]) if good.any() else np.nan)
+        low.append(np.min(eff[good]) if good.any() else np.nan)
+        high.append(np.max(eff[good]) if good.any() else np.nan)
     if log_x:
         ax.set_xscale("log")
     ax.set_ylim(*zoomed_limits(low, high))
     ax.set_xlabel(xlabel)
     ax.set_ylabel("Efficiency")
-    ax.set_title(f"Efficiency against {name} (Clopper-Pearson 68%)")
+    ax.set_title(f"Efficiency against {name}")
     ax.grid(True, which="both", alpha=0.3)
     finish_legend(ax)
     fig.tight_layout()
@@ -907,7 +905,7 @@ def plot_residual(runs, column, xlabel, title, n_widths=5.0):
         ax.hist(v, bins=edges, histtype="step", linewidth=1.5, density=True,
                 label=legend_text(label, f"width {robust_width(v):.3g}, "
                                          f"{outside:.1%} outside, {len(v)} tracks"))
-    ax.axvline(0, color="grey", lw=0.8, ls="--")
+    ax.axvline(0, color="grey", lw=0.8, ls="--", label="zero residual")
     ax.set_xlabel(xlabel)
     ax.set_ylabel("normalized tracks")
     ax.set_title(f"{title} (matched tracks)")
@@ -978,8 +976,7 @@ def plot_resolution_vs(runs, by, edges, xlabel, log_x=False):
             w = binned_width(t, column, by, edges)
             if w.empty:
                 continue
-            ax.errorbar(w["x"], scale * w["width"], yerr=scale * w["err"], marker="o",
-                        ms=3, capsize=2, label=legend_text(label))
+            ax.plot(w["x"], scale * w["width"], marker="o", ms=3, label=legend_text(label))
             ax.set_ylabel(ylabel)
             drawn = True
     if not drawn:
@@ -999,7 +996,7 @@ def plot_resolution_vs(runs, by, edges, xlabel, log_x=False):
 
 
 def plot_fit_quality(runs):
-    """Quality of the fit: p-value, chi2/ndf and mean chi2 against ndf.
+    """Quality of the fit: chi2/ndf and mean chi2 against ndf.
 
     Parameters
     ----------
@@ -1015,38 +1012,31 @@ def plot_fit_quality(runs):
     runs = [(label, t, c) for label, t, c in runs if len(t)]
     if not runs:
         return None
-    fig, (ax_p, ax_r, ax_m) = plt.subplots(1, 3, figsize=(16, 4.8))
+    fig, (ax_r, ax_m) = plt.subplots(1, 2, figsize=(12, 4.8))
     for i, (label, t, checks) in enumerate(runs):
         colour = f"C{i % 10}"
-        ax_p.hist(t["pval"], bins=np.linspace(0, 1, 21), histtype="step", linewidth=1.5,
-                  density=True, color=colour,
-                  label=legend_text(label, f"KS D = {checks['ks_statistic']:.3f}, "
-                                           f"p = {checks['ks_pvalue']:.2g}"))
         ratio = t["chi2"] / t["ndf"]
         ax_r.hist(ratio, bins=np.linspace(0, 4, 41), histtype="step", linewidth=1.5,
                   density=True, color=colour,
                   label=legend_text(label, f"mean {checks['chi2_ndf_mean']:.2f}"))
-        means = t.groupby("ndf")["chi2"].agg(["mean", "sem", "size"])
+        means = t.groupby("ndf")["chi2"].agg(["mean", "size"])
         means = means[means["size"] >= 10]
         text = ""
         if "chi2_slope" in checks:
             text = (f"slope {checks['chi2_slope']:.2f}, "
                     f"offset {checks['chi2_offset']:.1f}")
-        ax_m.errorbar(means.index, means["mean"], yerr=means["sem"], marker="o", ms=3,
-                      ls="none", color=colour, label=legend_text(label, text))
-    ax_p.axhline(1, color="grey", lw=0.8, ls="--")
-    ax_p.set_xlabel("fit p-value")
-    ax_p.set_ylabel("normalized tracks")
-    ax_p.set_title("p-value (uniform for a correct fit)")
+        ax_m.plot(means.index, means["mean"], marker="o", ms=3, ls="none", color=colour,
+                  label=legend_text(label, text))
     ax_r.set_xlabel(r"$\chi^2$ / ndf")
     ax_r.set_ylabel("normalized tracks")
     ax_r.set_title(r"$\chi^2$ / ndf (mean 1 for a correct fit)")
     lim = max(t["ndf"].max() for _, t, _ in runs)
-    ax_m.plot([0, lim], [0, lim], "k:", lw=1, label=r"$\langle\chi^2\rangle$ = ndf")
+    ax_m.plot([0, lim], [0, lim], "k:", lw=1,
+              label=r"$\langle\chi^2\rangle$ = ndf (correct fit)")
     ax_m.set_xlabel("ndf")
     ax_m.set_ylabel(r"$\langle\chi^2\rangle$")
     ax_m.set_title(r"Mean $\chi^2$ against ndf")
-    for ax in (ax_p, ax_r, ax_m):
+    for ax in (ax_r, ax_m):
         finish_legend(ax)
     fig.suptitle("Quality of the fit. Slope < 1: errors overestimated; "
                  "offset < 0: degrees of freedom overcounted", fontsize=10)
@@ -1054,8 +1044,8 @@ def plot_fit_quality(runs):
     return fig
 
 
-def plot_track_length(runs):
-    """Measurements per track, separately for matched, duplicate, fake tracks.
+def plot_track_length(runs, categories=("matched", "duplicate")):
+    """Measurements per track, separately for every category of tracks.
 
     Short duplicates point to tracks split in two pieces.
 
@@ -1063,16 +1053,18 @@ def plot_track_length(runs):
     ----------
     runs : list of (str, pandas.DataFrame)
         (label, tracks) pairs.
+    categories : tuple of str, optional
+        Categories drawn, one panel each (``"fake"`` can be added).
 
     Returns
     -------
     matplotlib.figure.Figure
     """
-    categories = ("matched", "duplicate", "fake")
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharex=True)
+    fig, axes = plt.subplots(1, len(categories), figsize=(5 * len(categories), 4.5),
+                             sharex=True, squeeze=False)
     n_all = pd.concat([t["n_meas"] for _, t in runs]).dropna().astype(int)
     edges = np.arange(n_all.min(), n_all.max() + 2) - 0.5
-    for ax, category in zip(axes, categories):
+    for ax, category in zip(axes[0], categories):
         for label, t in runs:
             n = t.loc[t["category"] == category, "n_meas"].dropna()
             if len(n):
@@ -1118,7 +1110,7 @@ def plot_pulls(runs):
         ax.plot(x, stats.norm.pdf(x), "k--", lw=0.8, label=r"$\mathcal{N}(0,1)$")
         ax.set_xlabel(rf"pull of {name} = (fit $-$ true) / $\sigma$")
         ax.set_ylabel("normalized tracks")
-        ax.legend(fontsize=6)
+        ax.legend(fontsize=6, handlelength=3)
     fig.suptitle("Pulls of the fitted parameters (matched tracks), with a Gaussian fit "
                  "of the core (median $\\pm$ 3 widths)")
     fig.tight_layout()

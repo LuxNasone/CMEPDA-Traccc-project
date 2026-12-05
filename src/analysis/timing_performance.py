@@ -990,8 +990,8 @@ def best_throughput(table):
     return pd.DataFrame(rows)
 
 
-def plot_layer_summary(table, best):
-    """Page with the key numbers of every detector and backend.
+def plot_layer_summary(table, best, backend):
+    """Page with the key numbers of every detector, for one backend.
 
     Parameters
     ----------
@@ -999,23 +999,24 @@ def plot_layer_summary(table, best):
         Summaries of all the runs.
     best : pandas.DataFrame
         From `best_throughput`.
+    backend : str
 
     Returns
     -------
     matplotlib.figure.Figure
     """
     cells = []
-    for (backend, layers), g in table.groupby(["backend", "layers"]):
+    for layers, g in table[table["backend"] == backend].groupby("layers"):
         single = g[g["threads"] == g["threads"].min()].sort_values("particles")
         b = best[(best["backend"] == backend) & (best["layers"] == layers)]
         largest = b.loc[b["particles"].idxmax()] if not b.empty else None
-        cells.append([backend, f"{layers}",
+        cells.append([f"{layers}",
                       f"{single['particles'].min():g}-{single['particles'].max():g}",
                       f"{single['t_reco_ms'].iloc[0]:.3g}", f"{single['t_reco_ms'].iloc[-1]:.3g}",
                       f"{largest['best_events_per_s']:.3g}" if largest is not None else "-",
                       f"{largest['best_threads']}" if largest is not None else "-",
                       f"{largest['speedup']:.3g}" if largest is not None else "-"])
-    headers = ["Backend", "Layers", "Particles", "Time/event smallest\nrun, 1 thread [ms]",
+    headers = ["Layers", "Particles", "Time/event smallest\nrun, 1 thread [ms]",
                "Time/event largest\nrun, 1 thread [ms]", "Best throughput\nlargest run [ev/s]",
                "Threads of\nthe best", "Speed-up over\n1 thread"]
     fig, ax = plt.subplots(figsize=(13, 0.38 * len(cells) + 1.2))
@@ -1030,7 +1031,7 @@ def plot_layer_summary(table, best):
             cell.set_text_props(weight="bold")
             cell.set_facecolor("0.93")
             cell.set_height(cell.get_height() * 1.8)
-    ax.set_title("Timing against the number of layers: key results", fontsize=14,
+    ax.set_title(f"Timing against the number of layers, {backend}: key results", fontsize=14,
                  fontweight="bold", pad=14)
     return fig
 
@@ -1098,27 +1099,23 @@ def plot_layers_size(table, backend):
     """
     b = table[table["backend"] == backend]
     t = b[b["threads"] == b["threads"].min()]
-    panels = [("n_spacepoints", "Spacepoints per event", 1.0),
-              ("n_spacepoints", "Spacepoints per particle", "particles")]
+    panels = [("n_spacepoints", "Spacepoints per event")]
     if "n_seeds" in t and t["n_seeds"].notna().any():
-        panels.append(("n_seeds", "Seeds per event", 1.0))
-    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.8))
-    for ax, (column, label, norm) in zip(axes, panels):
+        panels.append(("n_seeds", "Seeds per event"))
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.8), squeeze=False)
+    for ax, (column, label) in zip(axes[0], panels):
         for i, (particles, g) in enumerate(t.groupby("particles")):
             g = g.sort_values("layers")
-            values = g[column] / (g[norm] if isinstance(norm, str) else norm)
-            ax.plot(g["layers"], values, marker="o", color=f"C{i % 10}",
+            ax.plot(g["layers"], g[column], marker="o", color=f"C{i % 10}",
                     label=f"{particles:g} particles")
         ax.set_xlabel("Barrel layers")
         ax.set_xticks(sorted(t["layers"].unique()))
         ax.set_ylabel(f"{label} (median)")
         ax.set_title(label)
-        if norm == 1.0:
-            ax.set_yscale("log")
+        ax.set_yscale("log")
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(fontsize=7)
-    fig.suptitle("Complexity of the events against the number of layers "
-                 "(spacepoints per particle: about the points of a track, plus noise)")
+    fig.suptitle(f"Complexity of the events against the number of layers, {backend}")
     fig.tight_layout()
     return fig
 
@@ -1351,16 +1348,19 @@ def layer_pages(table, cores=None):
     """
     del cores
     best = best_throughput(table)
-    figs = [plot_layer_summary(table, best)]
+    figs = []
     tables = {"best": best}
     backends = list(dict.fromkeys(table["backend"]))
     for backend in backends:
         t = table[table["backend"] == backend]
         threads = int(t["threads"].min())
+        figs.append(plot_layer_summary(table, best, backend))
         figs.append(plot_layers_time(table, backend, threads))
         figs.append(plot_layers_size(table, backend))
         figs.append(plot_layers_chain(table, backend))
-        figs.append(plot_layers_steps(table, backend, threads, t["particles"].max()))
+        # The Hough transform is a single step: its breakdown says nothing more
+        if backend != "hough":
+            figs.append(plot_layers_steps(table, backend, threads, t["particles"].max()))
         figs.append(plot_layers_throughput(best, backend))
     for other in backends[1:]:
         ratios = ratio_map(table, best, backends[0], other)

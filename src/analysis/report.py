@@ -4,16 +4,18 @@ The report is made of *sections*, listed in a configuration file
 (``src/analysis/report.conf`` by default):
 
 ``detector``
-    the detectors (one per number of barrel layers): a table of their
-    geometry, one simulated event and the hit density of each;
+    the simulation: a table of the geometry of the detectors (one per number
+    of barrel layers), then one simulated event and the hit density of the
+    detectors of ``[detector] layers``;
 ``timing``
     the timing study against the number of layers
     (``timing_performance.py --by-layers``);
 ``reconstruction``
     the physics performance against the number of layers
-    (``reconstruction_layers.py``);
+    (``reconstruction_layers.py``): every backend after its table, then the
+    pages that compare them;
 ``comparison``
-    timing and physics together: the cost of the physics performance.
+    timing and physics together: a summary table.
 
 Nothing is recomputed if it did not change. Two levels of cache, in the folder
 ``cache`` of the configuration:
@@ -73,7 +75,7 @@ DEFAULT_CONFIG = Path(__file__).with_name("report.conf")
 
 ## Title of every section, in the default order
 SECTION_TITLES = {
-    "detector": "Detectors and simulated events",
+    "detector": "Simulation",
     "timing": "Timing against the number of layers",
     "reconstruction": "Physics performance against the number of layers",
     "comparison": "Timing and physics performance together",
@@ -467,7 +469,8 @@ def detector_folders(config):
     Returns
     -------
     list of (int, pathlib.Path)
-        (layers, folder of the run drawn), in order of layers.
+        (layers, folder of the run drawn), in order of layers; all the
+        detectors, also those not drawn (see `drawn_layers`).
     """
     pattern = config.get("detector", "simulation", fallback="")
     run = config.get("detector", "run", fallback="run_10")
@@ -477,6 +480,22 @@ def detector_folders(config):
         if layers is not None and (Path(folder) / run).is_dir():
             found.append((layers, Path(folder) / run))
     return sorted(found)
+
+
+def drawn_layers(config):
+    """Detectors whose event and hit density are drawn.
+
+    Parameters
+    ----------
+    config : configparser.ConfigParser
+
+    Returns
+    -------
+    set of int or None
+        From ``[detector] layers``; ``None`` (all) if it is empty.
+    """
+    layers = get_list(config, "detector", "layers")
+    return {int(n) for n in layers} if layers else None
 
 
 def build_detector(config):
@@ -493,6 +512,7 @@ def build_detector(config):
     """
     event = config.getint("detector", "event", fallback=0)
     n_maps = config.getint("detector", "map_events", fallback=20)
+    drawn = drawn_layers(config)
     columns = ["particle_id", "geometry_id", "tx", "ty", "tz"]
     figs, rows = [], []
     for layers, folder in detector_folders(config):
@@ -511,15 +531,19 @@ def build_detector(config):
                      "radii_mm": " ".join(f"{r:.0f}" for r in radii),
                      "modules_with_hits": hits["geometry_id"].nunique(),
                      "hits_per_particle": per_particle.median()})
+        if drawn is not None and layers not in drawn:
+            continue
         first = len(figs)
-        for view in ("xy", "rz"):
-            figs.append(display.draw_event(one, pt, radii, view))
         dense = folder.parent / config.get("detector", "density_run", fallback=folder.name)
         dense_events = display.available_events(dense)[:n_maps] if dense.is_dir() else []
-        if dense_events:
-            dense_hits = display.add_cylindrical(display.read_many(dense, dense_events, "hits",
-                                                                   columns))
-            figs.append(display.draw_hit_density(dense_hits, "rz", len(dense_events)))
+        dense_hits = (display.add_cylindrical(display.read_many(dense, dense_events, "hits",
+                                                                columns))
+                      if dense_events else None)
+        # Every view: the event, then the hit density below it
+        for view in ("xy", "rz"):
+            figs.append(display.draw_event(one, pt, radii, view))
+            if dense_hits is not None:
+                figs.append(display.draw_hit_density(dense_hits, view, len(dense_events)))
         for fig in figs[first:]:
             fig.suptitle(f"Detector with {layers} barrel layers", fontsize=11)
             fig.tight_layout()
@@ -596,21 +620,22 @@ def build_reconstruction(config, cache, runs, jobs):
     summary = summary_table(runs, config, cache, jobs)
     reference = reference_particles(config, "reconstruction", summary["particles"])
     backends = list(dict.fromkeys(summary["backend"]))
-    figs = [rl.plot_layer_table(summary, reference)]
+    figs = []
+    # Every backend after its own table, then the pages that compare them
     for backend in backends:
+        figs.append(rl.plot_layer_table(summary, reference, backend))
         figs.append(rl.plot_rates_layers(summary, backend))
+        selected = sorted((r for r in runs if r.backend == backend and r.particles == reference),
+                          key=lambda r: r.layers)
+        detail = [(r.layers, analyse_run(r, config, cache, jobs)) for r in selected]
+        figs += rl.detail_pages(detail, backend, reference)
+        del detail
     figs += [rl.plot_resolution_layers(summary), rl.plot_quality_layers(summary)]
     tables = {"summary": summary}
     for other in backends[1:]:
         diff = rl.backend_differences(summary, backends[0], other)
         tables[f"diff_{backends[0]}_{other}"] = diff
         figs.append(rl.plot_backend_differences(diff, backends[0], other))
-    for backend in backends:
-        selected = sorted((r for r in runs if r.backend == backend and r.particles == reference),
-                          key=lambda r: r.layers)
-        detail = [(r.layers, analyse_run(r, config, cache, jobs)) for r in selected]
-        figs += rl.detail_pages(detail, backend, reference)
-        del detail
     return figs, tables
 
 
@@ -633,8 +658,7 @@ def build_comparison(config, cache, runs, jobs):
         return [], {}
     costs = rl.cost_table(time_table, summary_table(runs, config, cache, jobs))
     reference = reference_particles(config, "comparison", costs["particles"])
-    return ([rl.plot_cost_table(costs, reference), rl.plot_cost_performance(costs)],
-            {"costs": costs})
+    return [rl.plot_cost_table(costs, reference)], {"costs": costs}
 
 
 def plan_sections(config, cache, jobs):
@@ -684,7 +708,7 @@ def plan_sections(config, cache, jobs):
             builder = lambda: build_reconstruction(config, cache, reco_runs, jobs)  # noqa: E731
         else:
             key = digest(base, section_options(config, "comparison"), timing_keys, reco_keys,
-                         source_hash(rl.cost_table, rl.plot_cost_table, rl.plot_cost_performance,
+                         source_hash(rl.cost_table, rl.plot_cost_table,
                                      build_comparison, reference_particles), common_code)
             builder = lambda: build_comparison(config, cache, reco_runs, jobs)  # noqa: E731
         sections.append(Section(name, key, builder))

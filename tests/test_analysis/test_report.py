@@ -126,13 +126,6 @@ def test_reduce_run_tables(reduced):
     assert sorted(tables["tracks"]["category"]) == ["duplicate", "fake", "matched", "matched"]
 
 
-def test_width_error():
-    """width / sqrt(2 (n - 1)), NaN below two tracks."""
-    errors = rl.width_error([0.1, 0.1], [51, 1])
-    assert errors[0] == pytest.approx(0.01)
-    assert np.isnan(errors[1])
-
-
 def physics_summary():
     """Summaries of two backends on two detectors and two multiplicities."""
     rows = []

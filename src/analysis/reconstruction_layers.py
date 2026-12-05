@@ -14,8 +14,8 @@ of particles per event, and is analysed with the matching of
 
 From them the pages are drawn:
 
-1. table of the key numbers of every backend and detector, for one particle
-   multiplicity (the *reference*);
+1. for every backend, a table of the key numbers of every detector, for one
+   particle multiplicity (the *reference*);
 2. efficiency, fake and duplicate rates against the particles (one line per
    detector) and against the layers (one line per multiplicity);
 3. resolutions of pT, phi and theta against the layers;
@@ -24,8 +24,7 @@ From them the pages are drawn:
    efficiency against pT and eta, residuals, resolution against the track
    length and the pT, quality of the fit, track length, pulls;
 6. with two backends, maps of their differences on layers x particles;
-7. with the timing, the cost of the physics performance: efficiency, rates
-   and resolution against the time per event, and a summary table.
+7. with the timing, a summary table of time, throughput and physics.
 """
 
 import logging
@@ -35,6 +34,7 @@ import numpy as np
 import pandas as pd
 from matplotlib import pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
+from matplotlib.lines import Line2D
 
 import common
 import reconstruction_performance as rp
@@ -75,6 +75,32 @@ def backend_style(backend):
     (str, str)
     """
     return BACKEND_STYLES.get(backend, ("^", ":"))
+
+
+def colour_style_legend(fig, colours, backends, colour_label="particles", fontsize=8):
+    """Legend below the panels: colour = multiplicity, line style and marker = backend.
+
+    One entry per colour and one per backend, instead of one per line, so
+    the solid and dashed lines are explained; below the panels, so it hides
+    no point. Call ``fig.tight_layout(rect=(0, 0.09, 1, 1))`` after it.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+    colours : dict
+        Value (e.g. particles per event) -> colour.
+    backends : iterable of str
+    colour_label : str, optional
+        Unit of the colour values, written after them.
+    fontsize : int, optional
+    """
+    by_colour = [Line2D([], [], color=c, lw=2, label=f"{v:g} {colour_label}")
+                 for v, c in colours.items()]
+    by_style = [Line2D([], [], color="k", marker=backend_style(b)[0], ls=backend_style(b)[1],
+                       ms=4, label=b) for b in backends]
+    fig.legend(handles=by_colour + by_style, loc="lower center", bbox_to_anchor=(0.5, 0.025),
+               ncol=len(by_colour) + len(by_style), fontsize=fontsize, handlelength=3,
+               frameon=False)
 
 
 # --- analysis of one run ---------------------------------------------------------------
@@ -206,25 +232,8 @@ def fmt(value, spec=".3g"):
     return format(value, spec)
 
 
-def rate_text(row, column):
-    """Rate with its Clopper-Pearson 68% errors.
-
-    Parameters
-    ----------
-    row : pandas.Series
-    column : str
-
-    Returns
-    -------
-    str
-    """
-    if not np.isfinite(row.get(column, np.nan)):
-        return "-"
-    return f"{row[column]:.4f} +{row[column + '_hi']:.1g}/-{row[column + '_lo']:.1g}"
-
-
-def plot_layer_table(summary, particles):
-    """Key numbers of every backend and detector, for one multiplicity.
+def plot_layer_table(summary, particles, backend):
+    """Key numbers of every detector of one backend, for one multiplicity.
 
     Parameters
     ----------
@@ -232,31 +241,32 @@ def plot_layer_table(summary, particles):
         One row per run, with backend, layers, particles.
     particles : int
         Particles per event of the runs in the table.
+    backend : str
 
     Returns
     -------
     matplotlib.figure.Figure or None
-        ``None`` without runs of that multiplicity.
+        ``None`` without runs of that backend and multiplicity.
     """
-    s = summary[summary["particles"] == particles].sort_values(["backend", "layers"])
+    s = summary[(summary["particles"] == particles)
+                & (summary["backend"] == backend)].sort_values("layers")
     if s.empty:
         return None
-    headers = ["Backend", "Layers", "Reconstr.\nparticles", "Efficiency", "Fake rate",
+    headers = ["Layers", "Reconstr.\nparticles", "Efficiency", "Fake rate",
                "Duplicate rate", "Purity", "Meas.\nper track", "Rel. $p_T$\nresolution",
                r"$\phi$ res." "\n[mrad]", r"$\theta$ res." "\n[mrad]",
                r"Pull $\sigma$" "\n" r"$q/p$"]
-    cells = [[r["backend"], f"{r['layers']}", f"{int(r['reconstructable'])}",
-              rate_text(r, "efficiency"), rate_text(r, "fake_rate"),
-              rate_text(r, "duplicate_rate"), fmt(r["mean_purity"], ".3f"),
+    cells = [[f"{r['layers']}", f"{int(r['reconstructable'])}",
+              fmt(r["efficiency"], ".4f"), fmt(r["fake_rate"], ".4f"),
+              fmt(r["duplicate_rate"], ".4f"), fmt(r["mean_purity"], ".3f"),
               fmt(r["mean_measurements"], ".2f"), fmt(r["res_pt_rel"], ".3g"),
               fmt(r["res_phi_mrad"], ".3g"), fmt(r["res_theta_mrad"], ".3g"),
               fmt(r.get("pull_qop_sigma", np.nan), ".3f")]
              for _, r in s.iterrows()]
-    note = (f"{particles} particles per event. Rates with Clopper-Pearson 68% intervals; "
-            "resolutions: half of the 16-84% interval of the matched tracks; "
-            "pull sigma: Gaussian fit of the core (1 for correct errors).")
-    return draw_table(headers, cells, "Physics performance against the number of layers",
-                      note, col_width=1.25)
+    note = (f"{particles} particles per event. Resolutions: half of the 16-84% interval of "
+            "the matched tracks; pull sigma: Gaussian fit of the core (1 for correct errors).")
+    return draw_table(headers, cells, f"Physics performance against the number of layers, "
+                      f"{backend}", note, col_width=1.25)
 
 
 # --- against the layers -----------------------------------------------------------------
@@ -280,14 +290,12 @@ def plot_rates_layers(summary, backend):
         ax_p, ax_l = axes[0, col], axes[1, col]
         for i, (layers, g) in enumerate(b.groupby("layers")):
             g = g.sort_values("particles")
-            ax_p.errorbar(g["particles"], g[column], yerr=[g[f"{column}_lo"], g[f"{column}_hi"]],
-                          marker="o", ms=4, capsize=3, color=f"C{i % 10}",
-                          label=f"{layers} layers")
+            ax_p.plot(g["particles"], g[column], marker="o", ms=4, color=f"C{i % 10}",
+                      label=f"{layers} layers")
         for i, (particles, g) in enumerate(b.groupby("particles")):
             g = g.sort_values("layers")
-            ax_l.errorbar(g["layers"], g[column], yerr=[g[f"{column}_lo"], g[f"{column}_hi"]],
-                          marker="o", ms=4, capsize=3, color=f"C{i % 10}",
-                          label=f"{particles:g} particles")
+            ax_l.plot(g["layers"], g[column], marker="o", ms=4, color=f"C{i % 10}",
+                      label=f"{particles:g} particles")
         ax_p.set_xscale("log")
         ax_p.set_xlabel("Particles per event")
         ax_l.set_xlabel("Barrel layers")
@@ -298,27 +306,9 @@ def plot_rates_layers(summary, backend):
             ax.grid(True, which="both", alpha=0.3)
             ax.legend(fontsize=7)
     fig.suptitle(f"Tracking rates, {backend}: against the particles (top) and the layers "
-                 "(bottom); Clopper-Pearson 68% intervals", fontsize=12)
+                 "(bottom)", fontsize=12)
     fig.tight_layout()
     return fig
-
-
-def width_error(width, n):
-    """Statistical error of a robust width measured on n tracks.
-
-    Parameters
-    ----------
-    width, n : array_like
-
-    Returns
-    -------
-    numpy.ndarray
-        ``width / sqrt(2 (n - 1))``, NaN for n < 2.
-    """
-    width = np.asarray(width, dtype=float)
-    n = np.asarray(n, dtype=float)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(n > 1, width / np.sqrt(2 * (n - 1)), np.nan)
 
 
 def plot_resolution_layers(summary):
@@ -341,19 +331,18 @@ def plot_resolution_layers(summary):
         for (backend, particles), g in summary.groupby(["backend", "particles"]):
             g = g.sort_values("layers")
             marker, line = backend_style(backend)
-            ax.errorbar(g["layers"], g[column], yerr=width_error(g[column], g["matched_tracks"]),
-                        marker=marker, ls=line, ms=4, capsize=2, color=colours[particles],
-                        label=f"{backend}, {particles:g} particles")
+            ax.plot(g["layers"], g[column], marker=marker, ls=line, ms=4,
+                    color=colours[particles])
         ax.set_xlabel("Barrel layers")
         ax.set_xticks(sorted(summary["layers"].unique()))
         ax.set_ylabel(label)
         ax.set_yscale("log")
         ax.set_title(label)
         ax.grid(True, which="both", alpha=0.3)
-    axes[0].legend(fontsize=6, ncol=2)
+    colour_style_legend(fig, colours, list(dict.fromkeys(summary["backend"])))
     fig.suptitle("Resolution against the number of layers (matched tracks, half of the "
-                 "16-84% interval); colour: particles, marker: backend", fontsize=11)
-    fig.tight_layout()
+                 "16-84% interval); colour: particles, line and marker: backend", fontsize=11)
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
     return fig
 
 
@@ -379,9 +368,10 @@ def plot_quality_layers(summary):
             g = g.sort_values("layers")
             marker, line = backend_style(backend)
             ax.plot(g["layers"], g[column], marker=marker, ls=line, ms=4,
-                    color=colours[particles], label=f"{backend}, {particles:g} particles")
+                    color=colours[particles])
         ax.set_ylabel(label)
         ax.set_title(label)
+    colour_style_legend(fig, colours, list(dict.fromkeys(summary["backend"])))
     if with_pulls:
         ax = axes[2]
         pulls = summary.dropna(subset=["pull_qop_sigma"])
@@ -391,20 +381,21 @@ def plot_quality_layers(summary):
                 continue
             for backend, b in pulls.groupby("backend"):
                 # Mean over the multiplicities: the pulls do not depend on them
-                g = b.groupby("layers")[col].agg(["mean", "std"]).reset_index()
+                g = b.groupby("layers")[col].mean().reset_index()
                 marker, line = backend_style(backend)
-                ax.errorbar(g["layers"], g["mean"], yerr=g["std"].fillna(0), marker=marker,
-                            ls=line, capsize=2, color=f"C{i}", label=f"{name} ({backend})")
-        ax.axhline(1, color="k", ls=":", lw=1)
+                ax.plot(g["layers"], g[col], marker=marker, ls=line, color=f"C{i}",
+                        label=f"{name} ({backend})")
+        ax.axhline(1, color="k", ls=":", lw=1, label="1 (correct errors)")
         ax.set_ylabel(r"Pull $\sigma$ (Gaussian fit)")
-        ax.set_title(r"Pull widths (mean $\pm$ spread over the multiplicities)")
+        ax.set_title("Pull widths (mean over the multiplicities)")
+        ax.legend(fontsize=6, ncol=2, handlelength=3)
     for ax in axes:
         ax.set_xlabel("Barrel layers")
         ax.set_xticks(sorted(summary["layers"].unique()))
         ax.grid(True, which="both", alpha=0.3)
-        ax.legend(fontsize=6, ncol=2)
-    fig.suptitle("Track quality against the number of layers", fontsize=12)
-    fig.tight_layout()
+    fig.suptitle("Track quality against the number of layers; colour: particles, line and "
+                 "marker: backend", fontsize=12)
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
     return fig
 
 
@@ -566,56 +557,6 @@ def cost_table(timing, summary):
     physics = summary.set_index(keys)[["efficiency", "fake_rate", "duplicate_rate",
                                        "res_pt_rel", "res_phi_mrad"]]
     return time.join(physics, how="inner").reset_index()
-
-
-def plot_cost_performance(costs):
-    """Physics performance against the time per event, every backend and detector.
-
-    Colour: particles per event; marker and line style: backend; the points
-    of one backend and multiplicity are joined in order of layers, and the
-    number of layers is written next to every point.
-
-    Parameters
-    ----------
-    costs : pandas.DataFrame
-        From `cost_table`.
-
-    Returns
-    -------
-    matplotlib.figure.Figure or None
-        ``None`` without runs.
-    """
-    if costs.empty:
-        return None
-    panels = (("efficiency", "Efficiency", False),
-              ("fake_and_duplicate", "Fake + duplicate rate", False),
-              ("res_pt_rel", r"Relative $p_T$ resolution", True))
-    costs = costs.assign(fake_and_duplicate=costs["fake_rate"] + costs["duplicate_rate"])
-    multiplicities = sorted(costs["particles"].unique())
-    colours = {p: f"C{i % 10}" for i, p in enumerate(multiplicities)}
-    fig, axes = plt.subplots(1, 3, figsize=(17, 5.4))
-    for ax, (column, label, log_y) in zip(axes, panels):
-        for (backend, particles), g in costs.groupby(["backend", "particles"]):
-            g = g.sort_values("layers")
-            marker, line = backend_style(backend)
-            ax.plot(g["t_reco_ms"], g[column], marker=marker, ls=line, ms=5,
-                    color=colours[particles], label=f"{backend}, {particles:g} particles")
-            for _, r in g.iterrows():
-                ax.annotate(f"{r['layers']}", (r["t_reco_ms"], r[column]),
-                            textcoords="offset points", xytext=(3, 3), fontsize=6,
-                            color=colours[particles])
-        ax.set_xscale("log")
-        if log_y:
-            ax.set_yscale("log")
-        ax.set_xlabel("Reconstruction time per event, fewest threads [ms]")
-        ax.set_ylabel(label)
-        ax.set_title(label)
-        ax.grid(True, which="both", alpha=0.3)
-    axes[0].legend(fontsize=6, ncol=2)
-    fig.suptitle("Physics performance against its cost (numbers: barrel layers); "
-                 "colour: particles, marker: backend", fontsize=11)
-    fig.tight_layout()
-    return fig
 
 
 def plot_cost_table(costs, particles):

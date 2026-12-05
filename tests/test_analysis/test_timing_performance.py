@@ -69,11 +69,11 @@ def test_ratio_map():
 
 
 def test_plot_layers_size_panels():
-    """Three panels with the seeds (traccc), two without them (Hough)."""
+    """Two panels with the seeds (traccc), one without them (Hough)."""
     table = summaries().assign(n_spacepoints=lambda d: 9.0 * d["particles"] * d["layers"],
                                n_seeds=lambda d: d["particles"] ** 1.3)
-    assert len(perf.plot_layers_size(table, "gpu").axes) == 3
-    assert len(perf.plot_layers_size(table.drop(columns="n_seeds"), "hough").axes) == 2
+    assert len(perf.plot_layers_size(table, "gpu").axes) == 2
+    assert len(perf.plot_layers_size(table.drop(columns="n_seeds"), "hough").axes) == 1
 
 
 def test_plot_layers_chain_panels():

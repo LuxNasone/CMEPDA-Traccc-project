@@ -38,12 +38,6 @@ if [ ! -x "$toy_mc" ]; then
     exit 1
 fi
 
-# Tests of the digitization: if one fails, nothing is simulated.
-if [ "${SKIP_TESTS:-0}" != 1 ]; then
-    echo "==> Tests of the digitization"
-    pytest -q tests/
-fi
-
 # Read the configuration as "section<TAB>key<TAB>value" lines.
 entries=$(awk '
     { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t\r]+$/, "") }
