@@ -54,6 +54,8 @@ during the build; it avoids extra Python dependencies on the build machine.
 
 ## Tests
 
+To run tests (in venv):
+
 ```bash
 pytest -q tests/
 ```
