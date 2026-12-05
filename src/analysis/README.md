@@ -1,4 +1,4 @@
-# Instruction on the data analysis programs
+# Analysis {#analysis}
 
 All the scripts are in Python, assumed to be runned in the `venv` with the `requirements.txt` installed:
 

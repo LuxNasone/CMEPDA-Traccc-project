@@ -1,4 +1,4 @@
-# Instruction for generating data
+# Simulation {#simulation}
 
 # Compilation 
 

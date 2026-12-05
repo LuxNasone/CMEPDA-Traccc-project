@@ -1,4 +1,4 @@
-# Instruction for track reconstruction
+# Reconstruction {#reconstruction}
 
 # Compilation
 
