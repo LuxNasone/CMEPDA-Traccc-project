@@ -5,6 +5,7 @@ detray-build/
 docs/doxygen/
 build/
 data/
+data_new/
 venv/
 logs/
 results/

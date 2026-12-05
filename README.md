@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml/badge.svg)](https://github.com/LuxNasone/CMEPDA-Traccc-project/actions/workflows/ci.yml)
 
-- [Simulation](@ref simulation)
-- [Reconstruction](@ref reconstruction)
-- [Analysis](@ref analysis)
+- [Simulation](src/simulation/README.md)
+- [Reconstruction](src/reconstruction/README.md)
+- [Analysis](src/analysis/README.md)
 
 ## Brief description
 

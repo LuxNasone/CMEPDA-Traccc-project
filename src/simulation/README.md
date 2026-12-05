@@ -1,4 +1,4 @@
-# Simulation {#simulation}
+# Simulation
 
 # Compilation
 
