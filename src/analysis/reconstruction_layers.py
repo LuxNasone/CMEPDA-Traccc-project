@@ -45,6 +45,9 @@ LOGGER = logging.getLogger(__name__)
 RESIDUAL_COLUMNS = ("rel_pt", "res_phi", "res_theta", "pt_hit", "n_meas",
                     "pull_phi", "pull_theta", "pull_qop", "pull_pt")
 
+## Columns of the fitted tracks kept for `rp.plot_fit_quality`
+FITTED_COLUMNS = ("pval", "chi2", "ndf", "pt_fit")
+
 ## Fit checks of `rp.fit_quality`, kept in the summary and needed by
 ## `rp.plot_fit_quality`
 FIT_CHECKS = ("ks_statistic", "ks_pvalue", "chi2_ndf_mean", "chi2_slope", "chi2_offset")
@@ -132,7 +135,8 @@ def reduce_run(tracks, particles):
     tables = {
         "particles": rec.assign(reconstructable=True).reset_index(drop=True),
         "residuals": residuals[kept].astype("float32").reset_index(drop=True),
-        "fitted": (fitted[["pval", "chi2", "ndf"]].astype("float32").reset_index(drop=True)
+        "fitted": (fitted[[c for c in FITTED_COLUMNS if c in fitted]].astype("float32")
+                   .reset_index(drop=True)
                    if len(fitted) else pd.DataFrame(columns=["pval", "chi2", "ndf"])),
         "tracks": pd.DataFrame({"category": tracks["category"].astype("category"),
                                 "n_meas": tracks["n_meas"].astype("int16")}),
@@ -445,7 +449,8 @@ def detail_pages(runs, backend, particles):
     title = f"{backend}, {particles} particles per event"
     for fig in figs:
         if fig is not None:
-            suptitle = fig.get_suptitle()
+            # Figure.get_suptitle() only exists from matplotlib 3.8
+            suptitle = fig._suptitle.get_text() if fig._suptitle is not None else ""
             fig.suptitle(f"{title}" + (f"\n{suptitle}" if suptitle else ""), fontsize=10)
             fig.tight_layout()
     return figs
@@ -481,6 +486,12 @@ def backend_differences(summary, numerator, denominator):
     return out.dropna(how="all").reset_index()
 
 
+def signed(value, digits=3):
+    """Value with its sign, without a "-0.000" for what rounds to zero."""
+    text = f"{value:+.{digits}f}"
+    return f"{0:.{digits}f}" if float(text) == 0 else text
+
+
 def plot_backend_differences(diff, numerator, denominator):
     """Maps of the differences of two backends on layers x particles.
 
@@ -511,12 +522,15 @@ def plot_backend_differences(diff, numerator, denominator):
         shown = np.log10(values) if ratio else values
         limit = np.nanmax(np.abs(shown)) if np.isfinite(shown).any() else 1.0
         limit = max(limit, 1e-3)
-        image = ax.imshow(shown, cmap="RdBu_r", aspect="auto", origin="lower",
-                          norm=TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit))
+        # pcolormesh, not imshow: matplotlib 3.6 draws these small images in the
+        # PDF as diagonal bands that do not match the cells
+        image = ax.pcolormesh(np.arange(len(particles) + 1) - 0.5,
+                              np.arange(len(layers) + 1) - 0.5, shown, cmap="RdBu_r",
+                              norm=TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit))
         for i in range(len(layers)):
             for j in range(len(particles)):
                 if np.isfinite(values[i, j]):
-                    ax.text(j, i, f"{values[i, j]:.3g}" if ratio else f"{values[i, j]:+.3f}",
+                    ax.text(j, i, f"{values[i, j]:.3g}" if ratio else signed(values[i, j]),
                             ha="center", va="center", fontsize=8)
         ax.set_xticks(range(len(particles)), [f"{p:g}" for p in particles])
         ax.set_yticks(range(len(layers)), [f"{n}" for n in layers])

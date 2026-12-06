@@ -1312,8 +1312,11 @@ def plot_ratio_map(ratios, numerator, denominator):
         values = np.log10(grid.to_numpy(dtype=float))
         limit = np.nanmax(np.abs(values)) if np.isfinite(values).any() else 1.0
         limit = max(limit, 0.05)
-        image = ax.imshow(values, cmap="RdBu", aspect="auto", origin="lower",
-                          norm=TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit))
+        # pcolormesh, not imshow: matplotlib 3.6 can draw small images in the PDF
+        # as diagonal bands that do not match the cells
+        image = ax.pcolormesh(np.arange(len(particles) + 1) - 0.5,
+                              np.arange(len(layers) + 1) - 0.5, values, cmap="RdBu",
+                              norm=TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit))
         for i in range(len(layers)):
             for j in range(len(particles)):
                 if np.isfinite(values[i, j]):
@@ -1356,7 +1359,11 @@ def layer_pages(table, cores=None):
         threads = int(t["threads"].min())
         figs.append(plot_layer_summary(table, best, backend))
         figs.append(plot_layers_time(table, backend, threads))
-        figs.append(plot_layers_size(table, backend))
+        # The spacepoints come from the same simulation for every backend: draw
+        # them once, and again only with something more (the traccc seeds)
+        has_seeds = "n_seeds" in t and t["n_seeds"].notna().any()
+        if backend == backends[0] or has_seeds:
+            figs.append(plot_layers_size(table, backend))
         figs.append(plot_layers_chain(table, backend))
         # The Hough transform is a single step: its breakdown says nothing more
         if backend != "hough":

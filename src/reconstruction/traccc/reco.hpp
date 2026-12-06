@@ -16,6 +16,7 @@
 
 // Project include(s).
 #include "../reconstruction/csv_writer.hpp"
+#include "../reconstruction/utils.hpp"
 
 // reco.hpp is included before the backend headers, so every traccc type used
 // by the template must be declared here (non-dependent names are looked up
@@ -78,8 +79,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include "../reconstruction/utils.hpp"
 
 // Output folder for the CSV files, set by CMake (see CMakeLists.txt).
 #ifndef RECO_DATA_DIR

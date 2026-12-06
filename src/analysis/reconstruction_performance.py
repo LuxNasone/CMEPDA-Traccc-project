@@ -397,8 +397,9 @@ def fit_quality(tracks):
     Returns
     -------
     (pandas.DataFrame, dict)
-        The tracks with ndf > 0 and a p-value, with the column chi2; and the
-        checks: KS statistic and p-value of the p-values against the uniform
+        The tracks with ndf > 0 and a p-value, with the column chi2 (and
+        pt_fit, the pT given by the fit, if the tracks have qop and theta);
+        and the checks: KS statistic and p-value of the p-values against the uniform
         distribution, mean chi2/ndf, slope and offset of the mean chi2 against
         ndf (1 and 0 if both the errors and ndf are right), most common
         ``ndf - 2 n_meas`` (-5 for 2D measurements and 5 parameters), and
@@ -417,6 +418,8 @@ def fit_quality(tracks):
                                                       - t["pval"])))
     else:
         t["chi2"] = stats.chi2.isf(t["pval"].clip(1e-300, 1.0), t["ndf"])
+    if {"qop", "theta"}.issubset(t.columns):
+        t["pt_fit"] = np.sin(t["theta"]) / np.abs(t["qop"])
     ks = stats.kstest(t["pval"], "uniform")
     checks["ks_statistic"] = float(ks.statistic)
     checks["ks_pvalue"] = float(ks.pvalue)
@@ -995,13 +998,16 @@ def plot_resolution_vs(runs, by, edges, xlabel, log_x=False):
     return fig
 
 
-def plot_fit_quality(runs):
-    """Quality of the fit: chi2/ndf and mean chi2 against ndf.
+def plot_fit_quality(runs, min_tracks=20):
+    """Quality of the fit: chi2/ndf, mean chi2 against ndf and, if the tracks
+    have pt_fit, mean chi2/ndf against the pT given by the fit.
 
     Parameters
     ----------
     runs : list of (str, pandas.DataFrame, dict)
         (label, tracks from `fit_quality`, checks) triples.
+    min_tracks : int, optional
+        Fewest tracks of a pT bin drawn.
 
     Returns
     -------
@@ -1012,7 +1018,15 @@ def plot_fit_quality(runs):
     runs = [(label, t, c) for label, t, c in runs if len(t)]
     if not runs:
         return None
-    fig, (ax_r, ax_m) = plt.subplots(1, 2, figsize=(12, 4.8))
+    # Same logarithmic pT bins for every run
+    pt = pd.concat([t["pt_fit"] for _, t, _ in runs if "pt_fit" in t] + [pd.Series(dtype=float)])
+    pt = pt[np.isfinite(pt) & (pt > 0)]
+    with_pt = len(pt) > 0 and pt.quantile(0.999) > pt.quantile(0.001)
+    if with_pt:
+        edges = np.geomspace(pt.quantile(0.001), pt.quantile(0.999), 13)
+        centres = np.sqrt(edges[:-1] * edges[1:])
+    fig, axes = plt.subplots(1, 3 if with_pt else 2, figsize=(17 if with_pt else 12, 4.8))
+    ax_r, ax_m = axes[0], axes[1]
     for i, (label, t, checks) in enumerate(runs):
         colour = f"C{i % 10}"
         ratio = t["chi2"] / t["ndf"]
@@ -1027,6 +1041,14 @@ def plot_fit_quality(runs):
                     f"offset {checks['chi2_offset']:.1f}")
         ax_m.plot(means.index, means["mean"], marker="o", ms=3, ls="none", color=colour,
                   label=legend_text(label, text))
+        if with_pt and "pt_fit" in t:
+            index = pd.Series(np.digitize(t["pt_fit"], edges) - 1, index=t.index)
+            inside = (index >= 0) & (index < len(centres))
+            by_pt = ratio[inside].groupby(index[inside]).agg(["mean", "std", "size"])
+            by_pt = by_pt[by_pt["size"] >= min_tracks]
+            axes[2].errorbar(centres[by_pt.index], by_pt["mean"],
+                             yerr=by_pt["std"] / np.sqrt(by_pt["size"]), marker="o", ms=3,
+                             capsize=2, color=colour, label=label)
     ax_r.set_xlabel(r"$\chi^2$ / ndf")
     ax_r.set_ylabel("normalized tracks")
     ax_r.set_title(r"$\chi^2$ / ndf (mean 1 for a correct fit)")
@@ -1036,7 +1058,14 @@ def plot_fit_quality(runs):
     ax_m.set_xlabel("ndf")
     ax_m.set_ylabel(r"$\langle\chi^2\rangle$")
     ax_m.set_title(r"Mean $\chi^2$ against ndf")
-    for ax in (ax_r, ax_m):
+    if with_pt:
+        axes[2].axhline(1.0, color="k", ls=":", lw=1, label="correct fit")
+        axes[2].set_xscale("log")
+        axes[2].set_xlim(edges[0], edges[-1])
+        axes[2].set_xlabel(r"$p_T$ given by the fit [GeV]")
+        axes[2].set_ylabel(r"$\langle\chi^2$ / ndf$\rangle$")
+        axes[2].set_title(r"Mean $\chi^2$ / ndf against the fitted $p_T$")
+    for ax in axes:
         finish_legend(ax)
     fig.suptitle("Quality of the fit. Slope < 1: errors overestimated; "
                  "offset < 0: degrees of freedom overcounted", fontsize=10)

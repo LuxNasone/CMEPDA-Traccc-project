@@ -10,10 +10,12 @@
  * track from the origin). In every slice each hit votes, for each kappa cell,
  * for the phi0 cell given by this relation. The cells that are local maxima of the accumulator, with the votes
  * of at least min_modules different modules, are the track candidates. The
- * hits of a candidate are then fitted with a circle through the origin
- * (transverse plane) and with a straight line z(s) (s = transverse arc length);
- * the hits far from the fit are removed and the fit repeated. Candidates that
- * share most of their hits with a better one are dropped.
+ * origin is used only to find the candidates: their hits are then fitted, as
+ * in the Kalman fit of traccc, without any constraint to the origin, with a
+ * free circle (curvature, direction and impact parameter, transverse plane)
+ * and with a straight line z(s) (s = transverse arc length); the hits far from
+ * the fit are removed and the fit repeated. Candidates that share most of
+ * their hits with a better one are dropped.
  *
  * The code depends only on the standard library: it works on plain points, so
  * that it can be used with the spacepoints of any reconstruction.
@@ -73,69 +75,125 @@ struct track {
     double phi = 0.;                ///< Direction at the first hit (rad)
     double theta = 0.;              ///< Polar angle (rad)
     double qop = 0.;                ///< charge / momentum (1/GeV)
-    double z0_mm = 0.;              ///< z at the beam line
+    double z0_mm = 0.;              ///< z at the point of closest approach to the beam line
     double radius_mm = 0.;          ///< Radius of the circle
     double rms_xy_mm = 0.;          ///< RMS distance of the hits from the circle
     double rms_z_mm = 0.;           ///< RMS distance of the hits from the line
 };
 
 namespace detail{
-/// Circle through the origin: centre and radius.
+/**
+ * @brief Circle of a track in the transverse plane, by its parameters at the
+ *        point of closest approach (PCA) to the beam line.
+ *
+ * The PCA is d (sin phi, -cos phi), the centre (1/rho + d) (sin phi, -cos phi),
+ * so rho > 0 for a track turning clockwise; rho = 0 is a straight line. The
+ * circle is the set of points where
+ *     P(x, y) = rho/2 (x^2 + y^2) - (1 + rho d) (x sin phi - y cos phi)
+ *               + rho/2 d^2 + d = 0.
+ */
 struct circle {
-    double xc = 0.;
-    double yc = 0.;
-    double radius = std::numeric_limits<double>::infinity();
-    bool straight = true;  ///< Points on a line through the origin
+    double rho = 0.;     ///< Signed curvature, in 1/mm
+    double phi = 0.;     ///< Direction of motion at the PCA (rad)
+    double d = 0.;       ///< Signed distance of the PCA from the origin, in mm
+    bool valid = false;  ///< false if the fit failed
 };
 
 /**
- * @brief Least squares circle through the origin: x^2 + y^2 + D x + E y = 0
- *        is linear in D and E (Kasa method with the origin constraint).
+ * @brief Least squares circle through some hits, with no constraint: the three
+ *        parameters of the circle are all free, as in a track fit without a
+ *        vertex. Karimaki's method (Nucl. Instrum. Meth. A305 (1991) 187):
+ *        non-iterative, and valid also for straight tracks. It minimizes the
+ *        distances of the hits from the circle to first order in rho * d,
+ *        which is below 1e-3 here; every hit has the same weight.
  * @param pts All the points; only those listed in @p hits are used.
+ * @return An invalid circle with fewer than 3 hits or with all of them at the
+ *         same radius.
  */
 inline circle fit_circle(const std::vector<point>& pts,
                          const std::vector<std::size_t>& hits) {
-    double sxx = 0., sxy = 0., syy = 0., sxw = 0., syw = 0.;
-    for (std::size_t h : hits) {
-        const point& p = pts[h];
-        const double w = p.x * p.x + p.y * p.y;
-        sxx += p.x * p.x;
-        sxy += p.x * p.y;
-        syy += p.y * p.y;
-        sxw += p.x * w;
-        syw += p.y * w;
-    }
     circle c;
-    const double det = sxx * syy - sxy * sxy;
-    // Points (almost) on a line through the origin: no finite circle
-    if (std::abs(det) <= 1e-12 * (sxx * syy + 1.)) {
+    if (hits.size() < 3) {
         return c;
     }
-    const double d = -(syy * sxw - sxy * syw) / det;
-    const double e = -(sxx * syw - sxy * sxw) / det;
-    c.xc = -d / 2.;
-    c.yc = -e / 2.;
-    c.radius = std::hypot(c.xc, c.yc);
-    c.straight = false;
+    // Means of x, y, r^2, and the innermost and outermost hits
+    const double n = static_cast<double>(hits.size());
+    double mx = 0., my = 0., mr = 0.;
+    const point* inner = &pts[hits.front()];
+    const point* outer = inner;
+    for (std::size_t h : hits) {
+        const point& p = pts[h];
+        const double r2 = p.x * p.x + p.y * p.y;
+        mx += p.x;
+        my += p.y;
+        mr += r2;
+        if (r2 < inner->x * inner->x + inner->y * inner->y) {
+            inner = &p;
+        }
+        if (r2 > outer->x * outer->x + outer->y * outer->y) {
+            outer = &p;
+        }
+    }
+    mx /= n;
+    my /= n;
+    mr /= n;
+    // Covariances (times n: only their ratios are used)
+    double cxx = 0., cxy = 0., cyy = 0., cxr = 0., cyr = 0., crr = 0.;
+    for (std::size_t h : hits) {
+        const point& p = pts[h];
+        const double dx = p.x - mx, dy = p.y - my;
+        const double dr = p.x * p.x + p.y * p.y - mr;
+        cxx += dx * dx;
+        cxy += dx * dy;
+        cyy += dy * dy;
+        cxr += dx * dr;
+        cyr += dy * dr;
+        crr += dr * dr;
+    }
+    if (crr <= 1e-12 * n * mr * mr) {
+        return c;  // all the hits at the same radius
+    }
+    const double q1 = crr * cxy - cxr * cyr;
+    const double q2 = crr * (cxx - cyy) - cxr * cxr + cyr * cyr;
+    // phi is found up to pi: take the direction going outwards
+    double phi = 0.5 * std::atan2(2. * q1, q2);
+    if ((outer->x - inner->x) * std::cos(phi) + (outer->y - inner->y) * std::sin(phi) < 0.) {
+        phi += std::numbers::pi;
+    }
+    const double sine = std::sin(phi), cosine = std::cos(phi);
+    const double kappa = (sine * cxr - cosine * cyr) / crr;
+    const double delta = -kappa * mr + sine * mx - cosine * my;
+    const double root = std::sqrt(std::max(0., 1. - 4. * delta * kappa));
+    if (root <= 0.) {
+        return c;
+    }
+    c.rho = 2. * kappa / root;
+    c.d = 2. * delta / (1. + root);
+    c.phi = utils::wrap(phi);
+    c.valid = true;
     return c;
 }
 
-/// Transverse distance of a point from a circle (or from the straight line).
-inline double residual_xy(const point& p, const circle& c, double line_phi) {
-    if (c.straight) {
-        // Distance from the line through the origin with angle line_phi
-        return std::abs(p.y * std::cos(line_phi) - p.x * std::sin(line_phi));
-    }
-    return std::abs(std::hypot(p.x - c.xc, p.y - c.yc) - c.radius);
+/// Distance of a point from the circle (exact, also for a straight line).
+inline double residual_xy(const point& p, const circle& c) {
+    const double sine = std::sin(c.phi), cosine = std::cos(c.phi);
+    const double value = 0.5 * c.rho * (p.x * p.x + p.y * p.y) -
+                         (1. + c.rho * c.d) * (p.x * sine - p.y * cosine) +
+                         0.5 * c.rho * c.d * c.d + c.d;
+    // P = distance + rho/2 distance^2: its root that vanishes with P
+    return std::abs(2. * value / (1. + std::sqrt(std::max(0., 1. + 2. * c.rho * value))));
 }
 
-/// Transverse arc length from the origin to a point on the circle.
+/// Transverse arc length from the PCA to a point (projected on the circle),
+/// positive along the motion.
 inline double arc_length(const point& p, const circle& c) {
-    const double r = std::hypot(p.x, p.y);
-    if (c.straight) {
-        return r;
-    }
-    return 2. * c.radius * std::asin(std::min(1., r / (2. * c.radius)));
+    const double sine = std::sin(c.phi), cosine = std::cos(c.phi);
+    const double dx = p.x - c.d * sine, dy = p.y + c.d * cosine;
+    const double chord = std::hypot(dx, dy);
+    const double arc = c.rho == 0. ? chord
+                                   : 2. * std::asin(std::min(1., std::abs(c.rho) * chord / 2.)) /
+                                         std::abs(c.rho);
+    return dx * cosine + dy * sine < 0. ? -arc : arc;
 }
 
 /// Straight line z = z0 + slope * s, by least squares.
@@ -178,18 +236,10 @@ inline unsigned int count_modules(const std::vector<point>& pts,
         std::unique(modules.begin(), modules.end()) - modules.begin());
 }
 
-/// Circle through the origin with initial direction phi0 and curvature kappa.
+/// Circle of a Hough cell: through the origin, with initial direction phi0 and
+/// curvature kappa (> 0 counterclockwise, as in the transform).
 inline circle cell_circle(double phi0, double kappa) {
-    circle c;
-    if (kappa == 0.) {
-        return c;
-    }
-    // Centre at distance 1/kappa, perpendicular to the initial direction
-    c.xc = -std::sin(phi0) / kappa;
-    c.yc = std::cos(phi0) / kappa;
-    c.radius = std::abs(1. / kappa);
-    c.straight = false;
-    return c;
+    return {-kappa, phi0, 0., true};
 }
 
 /**
@@ -205,20 +255,19 @@ inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hi
     // First selection with the circle of the cell: tolerance of one cell
     // width in phi0 at the radius of the hit.
     circle c = cell_circle(phi0, kappa);
-    double line_phi = phi0;
     {
         std::sort(hits.begin(), hits.end(), [&](std::size_t a, std::size_t b) {
             if (pts[a].module != pts[b].module) {
                 return pts[a].module < pts[b].module;
             }
-            return residual_xy(pts[a], c, line_phi) < residual_xy(pts[b], c, line_phi);
+            return residual_xy(pts[a], c) < residual_xy(pts[b], c);
         });
         std::vector<std::size_t> kept;
         for (std::size_t i = 0; i < hits.size(); ++i) {
             const bool first_of_module =
                 i == 0 || pts[hits[i]].module != pts[hits[i - 1]].module;
             const double tolerance = std::hypot(pts[hits[i]].x, pts[hits[i]].y) * phi_bin;
-            if (first_of_module && residual_xy(pts[hits[i]], c, line_phi) <= tolerance) {
+            if (first_of_module && residual_xy(pts[hits[i]], c) <= tolerance) {
                 kept.push_back(hits[i]);
             }
         }
@@ -228,25 +277,22 @@ inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hi
     // Transverse plane: fit, keep the best hit of every module, drop the
     // outliers, and repeat until nothing changes.
     for (int iteration = 0; iteration < 5; ++iteration) {
-        if (hits.size() < 2) {
+        c = fit_circle(pts, hits);
+        if (!c.valid) {
             return false;
         }
-        c = fit_circle(pts, hits);
-        const point& last = pts[hits.back()];
-        line_phi = std::atan2(last.y, last.x);
 
         std::vector<std::size_t> kept;
         std::sort(hits.begin(), hits.end(), [&](std::size_t a, std::size_t b) {
             if (pts[a].module != pts[b].module) {
                 return pts[a].module < pts[b].module;
             }
-            return residual_xy(pts[a], c, line_phi) < residual_xy(pts[b], c, line_phi);
+            return residual_xy(pts[a], c) < residual_xy(pts[b], c);
         });
         for (std::size_t i = 0; i < hits.size(); ++i) {
             const bool first_of_module =
                 i == 0 || pts[hits[i]].module != pts[hits[i - 1]].module;
-            if (first_of_module &&
-                residual_xy(pts[hits[i]], c, line_phi) <= cfg.max_residual_xy_mm) {
+            if (first_of_module && residual_xy(pts[hits[i]], c) <= cfg.max_residual_xy_mm) {
                 kept.push_back(hits[i]);
             }
         }
@@ -293,24 +339,14 @@ inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hi
         return std::hypot(pts[a].x, pts[a].y) < std::hypot(pts[b].x, pts[b].y);
     });
     const point& first = pts[hits.front()];
-    const point& last = pts[hits.back()];
 
-    // Direction of motion at the first hit and charge. For B along +z a
-    // positive particle turns clockwise.
-    double tx = first.x, ty = first.y;
-    int charge = 0;
-    if (!c.straight) {
-        const double ux = first.x - c.xc, uy = first.y - c.yc;
-        const double vx = last.x - c.xc, vy = last.y - c.yc;
-        const bool clockwise = ux * vy - uy * vx < 0.;
-        tx = clockwise ? uy : -uy;
-        ty = clockwise ? -ux : ux;
-        charge = (clockwise == (cfg.bfield_tesla > 0.)) ? +1 : -1;
-    }
+    // Charge: for B along +z a positive particle turns clockwise (rho > 0)
+    const bool straight = c.rho == 0.;
+    const int charge = straight ? 0 : ((c.rho > 0.) == (cfg.bfield_tesla > 0.) ? +1 : -1);
 
     double sum_xy = 0., sum_z = 0.;
     for (std::size_t h : hits) {
-        const double rxy = residual_xy(pts[h], c, line_phi);
+        const double rxy = residual_xy(pts[h], c);
         const double rz = pts[h].z - (l.z0 + l.slope * arc_length(pts[h], c));
         sum_xy += rxy * rxy;
         sum_z += rz * rz;
@@ -319,13 +355,14 @@ inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hi
 
     out.hits = std::move(hits);
     out.charge = charge;
-    out.radius_mm = c.radius;
+    out.radius_mm = straight ? std::numeric_limits<double>::infinity() : 1. / std::abs(c.rho);
     // pT [GeV] = 0.3 * B [T] * R [m]
-    out.pt_gev = c.straight ? std::numeric_limits<double>::infinity()
-                            : 0.3 * std::abs(cfg.bfield_tesla) * c.radius / 1000.;
-    out.phi = std::atan2(ty, tx);
+    out.pt_gev = straight ? std::numeric_limits<double>::infinity()
+                          : 0.3 * std::abs(cfg.bfield_tesla) * out.radius_mm / 1000.;
+    // Direction at the first hit: it turns by -rho per unit of arc length
+    out.phi = utils::wrap(c.phi - c.rho * arc_length(first, c));
     out.theta = std::atan2(1., l.slope);  // cot(theta) = dz/ds
-    out.qop = c.straight ? 0. : charge * std::sin(out.theta) / out.pt_gev;
+    out.qop = straight ? 0. : charge * std::sin(out.theta) / out.pt_gev;
     out.z0_mm = l.z0;
     out.rms_xy_mm = std::sqrt(sum_xy / n);
     out.rms_z_mm = std::sqrt(sum_z / n);
@@ -389,9 +426,10 @@ inline config read_config(const std::string& path) {
     }
     if (cfg.cot_theta_bin <= 0. || cfg.phi_bin_deg <= 0. || cfg.kappa_bin_per_mm <= 0. ||
         cfg.min_pt_gev <= 0. ||
-        cfg.bfield_tesla == 0. || cfg.min_modules < 2) {
+        cfg.bfield_tesla == 0. || cfg.min_modules < 3) {
+        // A free circle has three parameters: at least three hits
         throw std::runtime_error(path + ": bin widths and pT must be positive, B not 0, "
-                                 "min-modules at least 2");
+                                 "min-modules at least 3");
     }
     return cfg;
 }
