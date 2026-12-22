@@ -25,12 +25,18 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-threads_dir="threads_1"
+n_threads=1
+n_gpus=1
 for arg in "${extra[@]+"${extra[@]}"}"; do
     case "$arg" in
-        --threads=*) threads_dir="threads_${arg#--threads=}" ;;
+        --threads=*) n_threads=${arg#--threads=} ;;
+        --gpus=*) n_gpus=${arg#--gpus=} ;;
     esac
 done
+threads_dir="threads_${n_threads}"
+if [ "$n_gpus" != 1 ]; then
+    threads_dir="${threads_dir}_gpus_${n_gpus}"
+fi
 
 app=${PROJECT_BUILD_DIR:-build}/bin/traccc_reco_${backend}
 config=${RECO_CONFIG:-src/reconstruction/traccc/reco.conf}
