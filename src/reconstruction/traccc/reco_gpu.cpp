@@ -22,6 +22,11 @@
 #include <vecmem/utils/cuda/async_copy.hpp>
 #include <vecmem/utils/cuda/stream_wrapper.hpp>
 #include <vecmem/memory/binary_page_memory_resource.hpp>
+
+#include <cuda_runtime.h>
+
+#include <stdexcept>
+#include <string>
 /**
  * @brief Backend of the GPU reconstruction (CUDA): algorithm types, stream, memory resources and magnetic field.
  */
@@ -54,6 +59,24 @@ struct cuda_backend {
     vecmem::memory_resource& device_mr() { return m_cached_device_mr; }
     traccc::memory_resource& mr() { return m_mr; }
     void synchronize() { m_stream.synchronize(); }
+
+    /// @brief Number of CUDA devices visible to the program (respects CUDA_VISIBLE_DEVICES)
+    static int device_count() {
+        int n = 0;
+        const cudaError_t err = cudaGetDeviceCount(&n);
+        if (err != cudaSuccess) {throw std::runtime_error(std::string("cudaGetDeviceCount failed: ") + cudaGetErrorString(err));}
+        return n;
+    }
+
+    /**
+     * @brief Makes @p device the current CUDA device of the calling thread.
+     *        Must be called before the backend is constructed: the stream and the
+     *        device memory resource are created on the current device of the thread.
+     */
+    static void select_device(int device) {
+        const cudaError_t err = cudaSetDevice(device);
+        if (err != cudaSuccess) {throw std::runtime_error("cudaSetDevice(" + std::to_string(device) + ") failed: " + cudaGetErrorString(err));}
+    }
 
     template <typename F>
     auto make_field(const F& host_field, const traccc::opts::accelerator& accelerator_opts) {

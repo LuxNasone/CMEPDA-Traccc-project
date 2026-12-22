@@ -9,6 +9,10 @@
  * and algorithms) and takes the next free event from a shared counter. With
  * N=1 the behaviour is the same as the original sequential example.
  *
+ * With --gpus=M the threads are spread round-robin over M devices (thread t
+ * runs on device t % M): the device is selected in the thread before its
+ * worker is built, so all the worker's resources live on that device.
+ *
  * With --write-spacepoints the spacepoints of every event are also written to
  * `event<N>-spacepoints.csv`, as input of the Hough transform (hough_reco).
  */
@@ -100,6 +104,7 @@ struct event_times {
 struct event_result {
     std::size_t event = 0;            ///< Event ID
     unsigned int thread = 0;          ///< Thread ID
+    unsigned int device = 0;          ///< GPU on which the event was processed
     std::size_t n_cells = 0;          ///< Number of cells from the digitization
     std::size_t n_measurements = 0;   ///< Number of measurements from the clusterization
     std::size_t n_spacepoints = 0;    ///< Number of spacepoints
@@ -364,6 +369,7 @@ class worker {
  * @param usingGBTS (bool): enables GBTS seeding
  * @param n_threads (unsigned int): Number of events processed at the same time.
  * @param write_spacepoints (bool): Also write the spacepoints of every event.
+ * @param n_gpus (unsigned int): Number of GPUs; thread t runs on device t % n_gpus.
  */
 template <typename Backend>
 int run(const traccc::opts::detector& detector_opts,
@@ -378,7 +384,7 @@ int run(const traccc::opts::detector& detector_opts,
         const traccc::opts::performance& performance_opts,
         const traccc::opts::accelerator& accelerator_opts,
         std::unique_ptr<const traccc::Logger> ilogger, bool usingGBTS,
-        unsigned int n_threads, bool write_spacepoints) {
+        unsigned int n_threads, bool write_spacepoints, unsigned int n_gpus) {
     TRACCC_LOCAL_LOGGER(std::move(ilogger));
 
     vecmem::host_memory_resource host_mr;
@@ -421,7 +427,17 @@ int run(const traccc::opts::detector& detector_opts,
     std::vector<event_result> results(events.size());
 
     n_threads = std::max(1u, std::min<unsigned int>(n_threads, static_cast<unsigned int>(std::max<std::size_t>(events.size(), 1u))));
-    TRACCC_INFO("Processing " << events.size() << " events with " << n_threads << " thread(s)");
+    const int available_gpus = Backend::device_count();
+    if (available_gpus < 1) {throw std::runtime_error("No GPU available");}
+    if (n_gpus > static_cast<unsigned int>(available_gpus)) {
+        TRACCC_WARNING("Requested " << n_gpus << " GPU(s) but only " << available_gpus << " visible: using " << available_gpus);
+        n_gpus = static_cast<unsigned int>(available_gpus);
+    }
+    if (n_gpus > n_threads) {
+        TRACCC_WARNING("Fewer threads (" << n_threads << ") than GPUs (" << n_gpus << "): using " << n_threads << " GPU(s)");
+        n_gpus = n_threads;
+    }
+    TRACCC_INFO("Processing " << events.size() << " events with " << n_threads << " thread(s) on " << n_gpus << " GPU(s)");
 
     std::atomic<std::size_t> next_event{0};
     std::atomic<bool> failed{false};
@@ -440,8 +456,11 @@ int run(const traccc::opts::detector& detector_opts,
 
     const auto work = [&](unsigned int thread_id) {
         std::unique_ptr<worker<Backend>> w;
+        const unsigned int device = thread_id % n_gpus;
 
-        try {w = std::make_unique<worker<Backend>>(in, logger());
+        try {
+            Backend::select_device(static_cast<int>(device));
+            w = std::make_unique<worker<Backend>>(in, logger());
         } catch (...) {record_error();}
 
         ready.count_down();
@@ -453,6 +472,7 @@ int run(const traccc::opts::detector& detector_opts,
                 if (i >= events.size()) {break;}
                 results[i] = w->process(events[i], loop_start);
                 results[i].thread = thread_id;
+                results[i].device = device;
             }
         } catch (...) {record_error();}
     };
@@ -474,7 +494,7 @@ int run(const traccc::opts::detector& detector_opts,
     std::ofstream perf_file{perf_path};
     if (!perf_file) {throw std::runtime_error("Cannot open " + perf_path);}
 
-    perf_file << "backend,event,n_cells,n_measurements,n_spacepoints,n_seeds,n_found_tracks,n_fitted_tracks,t_read_ms,t_h2d_ms,t_clusterization_ms,t_spacepoints_ms,t_seeding_ms,t_params_ms,t_finding_ms,t_fitting_ms,t_wall_ms,t_d2h_ms,n_threads,thread,t_start_ms,t_end_ms\n";
+    perf_file << "backend,event,n_cells,n_measurements,n_spacepoints,n_seeds,n_found_tracks,n_fitted_tracks,t_read_ms,t_h2d_ms,t_clusterization_ms,t_spacepoints_ms,t_seeding_ms,t_params_ms,t_finding_ms,t_fitting_ms,t_wall_ms,t_d2h_ms,n_threads,thread,t_start_ms,t_end_ms,n_gpus,device\n";
 
     std::uint64_t n_cells = 0, n_measurements = 0, n_spacepoints = 0, n_seeds = 0, n_found_tracks = 0, n_fitted_tracks = 0;
     event_times total;
@@ -482,7 +502,7 @@ int run(const traccc::opts::detector& detector_opts,
         const event_times& t = r.times;
         perf_file << Backend::name << ',' << r.event << ',' << r.n_cells << ',' << r.n_measurements << ',' << r.n_spacepoints << ',' << r.n_seeds << ',' << r.n_found_tracks << ','
                   << r.n_fitted_tracks << ',' << t.read << ',' << t.h2d << ',' << t.clusterization << ',' << t.spacepoints << ',' << t.seeding << ',' << t.params << ',' << t.finding << ','
-                  << t.fitting << ',' << t.wall << ',' << t.d2h << ','<< n_threads << ',' << r.thread << ',' << r.t_start << ',' << r.t_end << '\n';
+                  << t.fitting << ',' << t.wall << ',' << t.d2h << ','<< n_threads << ',' << r.thread << ',' << r.t_start << ',' << r.t_end << ',' << n_gpus << ',' << r.device << '\n';
 
         n_cells += r.n_cells;
         n_measurements += r.n_measurements;
@@ -522,7 +542,7 @@ int run(const traccc::opts::detector& detector_opts,
     TRACCC_INFO("  D2H copy             " << total.d2h);
     TRACCC_INFO("==> Event loop: " << loop_ms << " ms for " << events.size()
                                    << " events with " << n_threads
-                                   << " thread(s) -> "
+                                   << " thread(s) on " << n_gpus << " GPU(s) -> "
                                    << (loop_ms > 0. ? 1000. * static_cast<double>(events.size()) / loop_ms
                                                     : 0.)
                                    << " events/s");
@@ -531,20 +551,21 @@ int run(const traccc::opts::detector& detector_opts,
 }
 
 struct extra_options {
-    unsigned int n_threads = 1;      
+    unsigned int n_threads = 1;
     bool write_spacepoints = false;
+    unsigned int n_gpus = 1;
 };
 
 /**
- * @brief Removes the options of this program (--threads=N or --threads N, --write-spacepoints) from the command line, because the traccc option parser would refuse them, and returns their values.
+ * @brief Removes the options of this program (--threads=N or --threads N, --gpus=M or --gpus M, --write-spacepoints) from the command line, because the traccc option parser would refuse them, and returns their values.
  */
 inline extra_options extract_extra_options(int& argc, char* argv[]) {
     extra_options extra;
 
-    const auto parse = [](std::string_view value) {
+    const auto parse = [](std::string_view value, std::string_view name) {
 
         const unsigned long n = std::stoul(std::string(value));
-        if (n == 0) {throw std::invalid_argument("--threads must be at least 1");}
+        if (n == 0) {throw std::invalid_argument(std::string(name) + " must be at least 1");}
 
         return static_cast<unsigned int>(n);
     };
@@ -553,8 +574,10 @@ inline extra_options extract_extra_options(int& argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
 
-        if (arg.rfind("--threads=", 0) == 0) {extra.n_threads = parse(arg.substr(std::string_view("--threads=").size()));}
-        else if (arg == "--threads" && i + 1 < argc) {extra.n_threads = parse(argv[++i]);}
+        if (arg.rfind("--threads=", 0) == 0) {extra.n_threads = parse(arg.substr(std::string_view("--threads=").size()), "--threads");}
+        else if (arg == "--threads" && i + 1 < argc) {extra.n_threads = parse(argv[++i], "--threads");}
+        else if (arg.rfind("--gpus=", 0) == 0) {extra.n_gpus = parse(arg.substr(std::string_view("--gpus=").size()), "--gpus");}
+        else if (arg == "--gpus" && i + 1 < argc) {extra.n_gpus = parse(argv[++i], "--gpus");}
         else if (arg == "--write-spacepoints") {extra.write_spacepoints = true;} 
         else {argv[out++] = argv[i];}
     }
@@ -584,12 +607,12 @@ int main(int argc, char* argv[]) {
     traccc::opts::performance performance_opts;
     traccc::opts::accelerator accelerator_opts;
     traccc::opts::program_options program_opts{
-        std::string("Full Tracking Chain (") + Backend::name + ") [extra options: --threads=N (events in parallel), --write-spacepoints (spacepoints to CSV)]",
+        std::string("Full Tracking Chain (") + Backend::name + ") [extra options: --threads=N (events in parallel), --gpus=M (threads spread over M GPUs), --write-spacepoints (spacepoints to CSV)]",
         {detector_opts, bfield_opts, input_opts, clusterization_opts, seeding_opts, seeding_gbts_opts, finding_opts, propagation_opts, performance_opts, fitting_opts, accelerator_opts},
         argc, argv, logger->cloneWithSuffix("Options")};
 
     return run<Backend>(detector_opts, bfield_opts, input_opts, clusterization_opts, seeding_opts, seeding_gbts_opts, finding_opts, propagation_opts, fitting_opts,
-                        performance_opts, accelerator_opts, logger->clone(), seeding_gbts_opts.useGBTS, extra.n_threads, extra.write_spacepoints);
+                        performance_opts, accelerator_opts, logger->clone(), seeding_gbts_opts.useGBTS, extra.n_threads, extra.write_spacepoints, extra.n_gpus);
 }
 
 }  // namespace reco
