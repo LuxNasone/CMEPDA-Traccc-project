@@ -7,10 +7,10 @@ The cells do not depend on the number of processes.
 
 Usage:
 
-    python src/digitization/toy_digitize.py <event folder> [--config FILE] [--workers N]
+    python simulation/digitization/toy_digitize.py <event folder> [--config FILE] [--workers N]
 
 run_simulation.sh gives it the [digitization] section of
-src/simulation/simulation.conf; without --config every key has its default.
+simulation/simulation.conf; without --config every key has its default.
 '''
 
 import argparse

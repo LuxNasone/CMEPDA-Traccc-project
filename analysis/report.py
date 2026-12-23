@@ -1,7 +1,7 @@
 """Final report: all the plots of the analysis in one PDF.
 
 The only program of the analysis. The configuration file
-(``src/analysis/report.conf`` by default) says where the data are and which
+(``analysis/report.conf`` by default) says where the data are and which
 sections are drawn; they come in this order, the middle two once for every
 backend of ``[report] backends``:
 
@@ -35,11 +35,11 @@ The work is done in three stages, each in its own modules:
 
 Usage::
 
-    python src/analysis/report.py                      # build or update
-    python src/analysis/report.py --status             # what would be recomputed
-    python src/analysis/report.py -j 8                 # 8 processes for the events
-    python src/analysis/report.py --sections timing    # only some sections
-    python src/analysis/report.py --reanalyse          # redo every analysis
+    python analysis/report.py                      # build or update
+    python analysis/report.py --status             # what would be recomputed
+    python analysis/report.py -j 8                 # 8 processes for the events
+    python analysis/report.py --sections timing    # only some sections
+    python analysis/report.py --reanalyse          # redo every analysis
 """
 
 import argparse

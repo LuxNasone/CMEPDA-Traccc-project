@@ -1,10 +1,10 @@
 # Continuous integration: runs at every push and pull request.
 #   tests  - the Python tests (digitization and analysis), with pytest
 #   lint   - Python: real errors make it fail, style issues are only reported
-#   shell  - syntax and shellcheck errors of the shell scripts (src/)
+#   shell  - syntax and shellcheck errors of the shell scripts
 #   docs   - Doxygen documentation, published on GitHub Pages from main
 # The C++ programs are not built here: they need ACTS, traccc and a CUDA GPU
-# (see src/build.sh).
+# (see build.sh).
 name: CI
 
 on:
@@ -38,9 +38,9 @@ jobs:
           python-version: "3.12"
       - run: pip install flake8
       - name: Errors (syntax errors, undefined names)
-        run: flake8 src tests --select=E9,F63,F7,F82 --show-source --statistics
+        run: flake8 analysis simulation tests --select=E9,F63,F7,F82 --show-source --statistics
       - name: Style (reported, does not fail)
-        run: flake8 src tests --max-line-length=100 --exit-zero --statistics
+        run: flake8 analysis simulation tests --max-line-length=100 --exit-zero --statistics
 
   shell:
     runs-on: ubuntu-latest

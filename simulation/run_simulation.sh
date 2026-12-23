@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-config=src/simulation/simulation.conf
+config=simulation/simulation.conf
 if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then
     config=$1
     shift
 fi
 overrides=("$@")
 
-toy_mc=$PWD/${PROJECT_BUILD_DIR:-build}/bin/traccc_toy_mc
-digitizer=$PWD/src/digitization/toy_digitize.py
+toy_mc=$PWD/${PROJECT_BUILD_DIR:-build}/bin/toy_mc
+digitizer=$PWD/simulation/digitization/toy_digitize.py
 
 if [ ! -f "$config" ]; then
     echo "Configuration file not found: $config" >&2
@@ -53,12 +53,24 @@ done
 common() {
     printf '%s\n' "$entries" | awk -F'\t' -v k="$1" '$1 == "common" && $2 == k { print $3 }'
 }
+toy_mc_value() {
+    printf '%s\n' "$entries" | awk -F'\t' -v k="$1" '$1 == "toy_mc" && $2 == k { print $3 }'
+}
 seed=$(common seed)
-out_dir=$(common output-directory)
-if [ -z "$seed" ] || [ -z "$out_dir" ]; then
+campaign=$(common output-directory)
+if [ -z "$seed" ] || [ -z "$campaign" ]; then
     echo "The [common] section must contain seed and output-directory" >&2
     exit 1
 fi
+layers=$(toy_mc_value barrel)
+particles=$(toy_mc_value gen-nparticles)
+if ! [[ "$layers" =~ ^[0-9]+$ && "$particles" =~ ^[0-9]+$ ]]; then
+    echo "The [toy_mc] section must contain barrel and gen-nparticles, as integers" >&2
+    exit 1
+fi
+
+# data/<campaign>/simulation/layers_<L>/run_<P>, the structure read by the report
+out_dir=${campaign%/}/simulation/layers_$layers/run_$particles
 
 data_root=$PWD/data
 out=$data_root/$out_dir
@@ -86,7 +98,7 @@ echo "==> Simulation: $out"
 echo "==> Digitization: $out"
 mkdir -p logs
 python3 "$digitizer" "$out" --config "$digi_conf" \
-    --log-file "logs/toy_digitize_$(basename "$out").log"
+    --log-file "logs/toy_digitize_${out_dir//\//_}.log"
 
 echo "Done: events, detector files and cells in $out"
 

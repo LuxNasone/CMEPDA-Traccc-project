@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -lt 2 ]; then
-    echo "Usage: $0 gpu <data folder>... [-- extra traccc options]" >&2
+if [ $# -lt 1 ]; then
+    echo "Usage: $0 <simulated run>... [-- extra traccc options]" >&2
+    echo "  <simulated run>: data/<campaign>/simulation/layers_<L>/run_<P>" >&2
     exit 1
 fi
-
-backend=$1
-shift
-case "$backend" in
-    gpu) ;;
-    *) echo "Backend must be gpu, not '$backend'" >&2; exit 1 ;;
-esac
 
 folders=()
 extra=()
@@ -38,10 +32,8 @@ if [ "$n_gpus" != 1 ]; then
     threads_dir="${threads_dir}_gpus_${n_gpus}"
 fi
 
-app=${PROJECT_BUILD_DIR:-build}/bin/traccc_reco_${backend}
-config=${RECO_CONFIG:-src/reconstruction/traccc/reco.conf}
-reco_out=${RECO_OUT:-results}/reco_${backend}
-results=results/reco/$threads_dir
+app=${PROJECT_BUILD_DIR:-build}/bin/traccc_reco
+config=${RECO_CONFIG:-reconstruction/traccc/traccc.conf}
 
 if [ ! -x "$app" ]; then
     echo "Application not found: $app (run this script from the project folder)" >&2
@@ -51,7 +43,6 @@ if [ ! -f "$config" ]; then
     echo "Configuration file not found: $config" >&2
     exit 1
 fi
-mkdir -p "$results"
 
 conf_options=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -69,7 +60,15 @@ for folder in "${folders[@]}"; do
         continue
     fi
     data=$(realpath "$folder")
-    dataset=$(basename "$data")
+    if [[ ! "$data" =~ ^(.+)/simulation/(layers_[0-9]+)/(run_[0-9]+)$ ]]; then
+        echo "Not a <campaign>/simulation/layers_<L>/run_<P> folder: $folder (skipped)" >&2
+        failed+=("$folder")
+        continue
+    fi
+    campaign=${BASH_REMATCH[1]}
+    layers=${BASH_REMATCH[2]}
+    run=${BASH_REMATCH[3]}
+    dataset=$(basename "$campaign")/$layers/$run
 
     defaults=(
         "--detector-file=$data/toy_detector_geometry.json"
@@ -95,35 +94,37 @@ for folder in "${folders[@]}"; do
         fi
     done
 
-    run_dir="$results/$dataset"
+    run_dir="$campaign/gpu/$layers/reco_traccc/$threads_dir/$run"
     logs_dir="$run_dir/logs"
     tracks_dir="$run_dir/tracks"
     sp_dir="$run_dir/spacepoints"
-    log="$logs_dir/${backend}_reco.log"
-    perf="$logs_dir/${backend}_performance.csv"
+    tmp_dir="$run_dir/tmp"
+    log="$logs_dir/gpu_reco.log"
+    perf="$logs_dir/gpu_performance.csv"
     mkdir -p "$logs_dir"
-    echo "==> $backend on $dataset ($threads_dir)"
-    rm -f "$reco_out/performance.csv" "$reco_out"/event*.csv
+    echo "==> traccc on $dataset ($threads_dir)"
+    rm -rf "$tmp_dir"
 
     status=0
-    "$app" "${options[@]}" "${extra[@]+"${extra[@]}"}" 2>&1 | tee "$log" || status=$?
+    "$app" "${options[@]}" "--output=$tmp_dir" "${extra[@]+"${extra[@]}"}" 2>&1 | tee "$log" || status=$?
 
     if [ "$status" -ne 0 ]; then
-        echo "FAILED: $backend on $dataset, see $log" >&2
+        echo "FAILED: traccc on $dataset, see $log" >&2
+        rm -rf "$tmp_dir"
         failed+=("$dataset")
         continue
     fi
 
-    if [ -f "$reco_out/performance.csv" ]; then
-        mv "$reco_out/performance.csv" "$perf"
+    if [ -f "$tmp_dir/performance.csv" ]; then
+        mv "$tmp_dir/performance.csv" "$perf"
     else
-        echo "WARNING: no performance.csv in $reco_out" >&2
+        echo "WARNING: no performance.csv in $tmp_dir" >&2
     fi
 
     rm -rf "$tracks_dir" "$sp_dir"
     shopt -s nullglob
-    track_files=("$reco_out"/event*-track*.csv)
-    sp_files=("$reco_out"/event*-spacepoints.csv)
+    track_files=("$tmp_dir"/event*-track*.csv)
+    sp_files=("$tmp_dir"/event*-spacepoints.csv)
     shopt -u nullglob
     if [ ${#track_files[@]} -gt 0 ]; then
         mkdir -p "$tracks_dir"
@@ -133,13 +134,12 @@ for folder in "${folders[@]}"; do
         mkdir -p "$sp_dir"
         mv "${sp_files[@]}" "$sp_dir/"
     fi
+    rm -rf "$tmp_dir"
 
     echo "Saved in $run_dir"
 done
 
-rmdir "$reco_out" 2> /dev/null || true
-
 if [ ${#failed[@]} -gt 0 ]; then
-    echo "Failed datasets: ${failed[*]} (see the logs in $results)" >&2
+    echo "Failed datasets: ${failed[*]}" >&2
     exit 1
 fi

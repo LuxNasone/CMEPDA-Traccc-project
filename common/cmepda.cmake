@@ -1,9 +1,9 @@
 # Settings shared by all the C++ programs of the project. Loaded with
-# include() by src/CMakeLists.txt and by each subfolder, so that a subfolder
-# can also be built on its own (cmake -S src/<folder>).
+# include() by CMakeLists.txt and by each subfolder, so that a subfolder
+# can also be built on its own (cmake -S <folder>).
 #
 # It runs once per build (include_guard): in the build of the whole project
-# src/CMakeLists.txt loads it, and the subfolders inherit everything from
+# CMakeLists.txt loads it, and the subfolders inherit everything from
 # there. This also finds the external packages only once: finding traccc
 # (and so ACTS) a second time fails, because ACTS would create the
 # Eigen3::Eigen target twice.

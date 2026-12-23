@@ -1,6 +1,6 @@
 '''
 @file pixel_grid.py
-@brief defines a class that creates a pixel grid, customizable as the one in ToyMC.cpp
+@brief defines a class that creates a pixel grid, customizable as the one in toy_mc.cpp
 '''
 import numpy as np
 

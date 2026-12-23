@@ -22,7 +22,7 @@
 
 namespace hough {
 
-/// @brief Configuration parameters of the algorithm (see src/reconstruction/hough/hough.conf)
+/// @brief Configuration parameters of the algorithm (see reconstruction/hough/hough.conf)
 struct config {
     double cot_theta_bin = 0.1;        ///< Binning in cot(theta) = z / s (s is the transverse arc length)
     double phi_bin_deg = 0.5;          ///< Binning in phi [deg]
@@ -360,9 +360,9 @@ inline void validate(const config& cfg, const std::string& where) {
 }
 
 /**
- * @brief Reads a configuration file of "--key=value" lines ("#" for comments), the format of src/reconstruction/traccc/reco.conf.
+ * @brief Reads a configuration file of "--key=value" lines ("#" for comments), the format of reconstruction/traccc/traccc.conf.
  *        The leading "--" is optional and spaces around "=" are allowed.
- * @param path File to read, e.g. src/reconstruction/hough/hough.conf
+ * @param path File to read, e.g. reconstruction/hough/hough.conf
  * @param check If true (default), validate() the result.
  * @return The configuration; missing keys keep their default value.
  * @throws std::runtime_error if the file cannot be read, or a line, a key or a value is not valid.
@@ -447,25 +447,22 @@ inline std::vector<track> find_tracks(const std::vector<point>& pts, const confi
         cells.clear();
         const double kappa = kappa_of(k);
         for (std::size_t h = 0; h < pts.size(); ++h) {
+
             const double r = radius[h];
-            if (r <= 0.) {
-                continue;
-            }
+            if (r <= 0.) {continue;}
+
             const double sine = r * kappa / 2.;
-            if (std::abs(sine) >= 1.) {
-                continue;  // the circle never reaches this radius
-            }
-            const double phi_position =
-                (utils::wrap(azimuth[h] - std::asin(sine)) + pi) / phi_bin;
+            if (std::abs(sine) >= 1.) {continue;}
+
+            const double phi_position = (utils::wrap(azimuth[h] - std::asin(sine)) + pi) / phi_bin;
             const std::size_t j = static_cast<std::size_t>(phi_position) % n_phi;
-            const std::size_t j_other =
-                phi_position - std::floor(phi_position) < 0.5 ? (j + n_phi - 1) % n_phi
-                                                              : (j + 1) % n_phi;
-            // Arc length from the origin: 2 asin(r kappa / 2) / kappa, r for kappa = 0
+            const std::size_t j_other = phi_position - std::floor(phi_position) < 0.5 ? (j + n_phi - 1) % n_phi : (j + 1) % n_phi;
+            
             const double arc = kappa == 0. ? r : 2. * std::asin(sine) / kappa;
             const double cot_position = pts[h].z / arc / cfg.cot_theta_bin;
             const long t = static_cast<long>(std::floor(cot_position));
             const long t_other = cot_position - std::floor(cot_position) < 0.5 ? t - 1 : t + 1;
+
             for (const long slice : {t, t_other}) {
                 for (const std::size_t column : {j, j_other}) {
                     cell& c = cells[key(slice, column)];
@@ -484,58 +481,37 @@ inline std::vector<track> find_tracks(const std::vector<point>& pts, const confi
         }
     };
 
-    // Candidates: local maxima of the score among the 3 x 3 neighbours in
-    // (kappa, phi0) of the same slice (phi wraps). On a plateau only the
-    // first cell (lowest kappa, then phi0) is kept.
     std::vector<track> candidates;
     row previous, current, next;
     fill(0, current);
-    if (n_kappa > 1) {
-        fill(1, next);
-    }
+    if (n_kappa > 1) {fill(1, next);}
     for (std::size_t k = 0; k < n_kappa; ++k) {
         for (const auto& entry : current) {
             const cell& c = entry.second;
-            if (c.score < cfg.min_modules) {
-                continue;
-            }
+            if (c.score < cfg.min_modules) {continue;}
             const std::size_t index = k * n_phi + c.column;
             bool peak = true;
             for (int dk = -1; dk <= 1 && peak; ++dk) {
-                if ((dk < 0 && k == 0) || (dk > 0 && k + 1 == n_kappa)) {
-                    continue;
-                }
+                if ((dk < 0 && k == 0) || (dk > 0 && k + 1 == n_kappa)) {continue;}
                 const row& neighbours = dk < 0 ? previous : (dk == 0 ? current : next);
                 const std::size_t kk = static_cast<std::size_t>(static_cast<long>(k) + dk);
                 for (int dj = -1; dj <= 1 && peak; ++dj) {
-                    if (dk == 0 && dj == 0) {
-                        continue;
-                    }
-                    const std::size_t jj =
-                        (c.column + n_phi + static_cast<std::size_t>(dj + 1) - 1) % n_phi;
+                    if (dk == 0 && dj == 0) {continue;}
+                    const std::size_t jj = (c.column + n_phi + static_cast<std::size_t>(dj + 1) - 1) % n_phi;
                     const auto found = neighbours.find(key(c.slice, jj));
-                    if (found == neighbours.end()) {
-                        continue;  // no votes: score 0
-                    }
+                    if (found == neighbours.end()) {continue;}
                     const unsigned int other = found->second.score;
-                    if (other > c.score || (other == c.score && kk * n_phi + jj < index)) {
-                        peak = false;
-                    }
+                    if (other > c.score || (other == c.score && kk * n_phi + jj < index)) {peak = false;}
                 }
             }
-            if (!peak) {
-                continue;
-            }
+            if (!peak) {continue;}
             std::vector<std::size_t> hits(c.votes.begin(), c.votes.end());
             std::sort(hits.begin(), hits.end());
             hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
             const double phi0 = -pi + (static_cast<double>(c.column) + 0.5) * phi_bin;
             track t;
-            if (detail::fit_track(pts, std::move(hits), phi0, kappa_of(k), phi_bin, cfg, t)) {
-                candidates.push_back(std::move(t));
-            }
+            if (detail::fit_track(pts, std::move(hits), phi0, kappa_of(k), phi_bin, cfg, t)) {candidates.push_back(std::move(t));}
         }
-        // Slide the window of three rows
         std::swap(previous, current);
         std::swap(current, next);
         next.clear();
@@ -548,12 +524,11 @@ inline std::vector<track> find_tracks(const std::vector<point>& pts, const confi
     // with the tracks already accepted. The last criterion (the hits) only
     // makes the order, and so the result, independent of the order of the cells.
     std::sort(candidates.begin(), candidates.end(), [](const track& a, const track& b) {
-        if (a.hits.size() != b.hits.size()) {
-            return a.hits.size() > b.hits.size();
-        }
-        if (a.rms_xy_mm != b.rms_xy_mm) {
-            return a.rms_xy_mm < b.rms_xy_mm;
-        }
+        
+        if (a.hits.size() != b.hits.size()) {return a.hits.size() > b.hits.size();}
+
+        if (a.rms_xy_mm != b.rms_xy_mm) {return a.rms_xy_mm < b.rms_xy_mm;}
+
         return a.hits < b.hits;
     });
     std::vector<track> accepted;
@@ -561,10 +536,7 @@ inline std::vector<track> find_tracks(const std::vector<point>& pts, const confi
     for (track& t : candidates) {
         std::size_t shared = 0;
         for (std::size_t h : t.hits) {shared += used.count(h);}
-        if (static_cast<double>(shared) >
-            cfg.max_shared_fraction * static_cast<double>(t.hits.size())) {
-            continue;
-        }
+        if (static_cast<double>(shared) > cfg.max_shared_fraction * static_cast<double>(t.hits.size())) {continue;}
         used.insert(t.hits.begin(), t.hits.end());
         accepted.push_back(std::move(t));
     }

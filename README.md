@@ -21,7 +21,7 @@ formation, seeding, track finding, track fitting) on each event.
   pip install -r requirements.txt
   ```
 
-ACTS & traccc: `src/build.sh` takes care of them.
+ACTS & traccc: `build.sh` takes care of them.
 
 ## Project build
 
@@ -31,8 +31,8 @@ Starting from a clone, the script
    developed with; ACTS is used as it is, without changes;
 2. configures traccc in `traccc-build/` (only the first time);
 3. compiles traccc and installs it in `traccc-install/`;
-4. compiles the programs of the project (`src/CMakeLists.txt`) in `build/`:
-   `traccc_toy_mc`, `traccc_hough_reco` and `traccc_reco_gpu`, all in `build/bin/`.
+4. compiles the programs of the project (`CMakeLists.txt`) in `build/`:
+   `toy_mc`, `hough_reco` and `traccc_reco`, all in `build/bin/`.
 
 It can be run again at any time, e.g. after changing the code: only what changed is compiled.
 Settings, through environment variables:
@@ -47,7 +47,7 @@ Settings, through environment variables:
 | `JOBS` | parallel compilation jobs | number of cores |
 | `RECONFIGURE` | `1` = run the CMake configuration again | `0` |
 
-Example: `CUDA_ROOT=/usr/local/cuda-12.6 JOBS=4 ./src/build.sh`
+Example: `CUDA_ROOT=/usr/local/cuda-12.6 JOBS=4 ./build.sh`
 
 `prebuilt-codegen/` holds code that ACTS would otherwise generate with Python
 during the build; it avoids extra Python dependencies on the build machine.

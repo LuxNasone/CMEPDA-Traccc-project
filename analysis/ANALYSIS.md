@@ -10,15 +10,15 @@ pip install -r requirements.txt
 The analysis has a single program, `report.py`, which draws all the plots in one PDF:
 
 ```bash
-python3 src/analysis/report.py                    # build, analysing only what changed
-python3 src/analysis/report.py --status           # tell what would be analysed again
-python3 src/analysis/report.py -j 8               # 8 processes for the events of a run
-python3 src/analysis/report.py -s timing          # only some sections
-python3 src/analysis/report.py --reanalyse        # analyse every run again
+python3 analysis/report.py                    # build, analysing only what changed
+python3 analysis/report.py --status           # tell what would be analysed again
+python3 analysis/report.py -j 8               # 8 processes for the events of a run
+python3 analysis/report.py -s timing          # only some sections
+python3 analysis/report.py --reanalyse        # analyse every run again
 ```
 
 What goes in the report (folders, backends, sections, reference multiplicity,
-matching cuts) is set in `src/analysis/report.conf`. Next to the PDF, the folder
+matching cuts) is set in `analysis/report.conf`. Next to the PDF, the folder
 `report_tables` holds the numbers of every section as CSV, and `report.json`
 records how the report was made.
 

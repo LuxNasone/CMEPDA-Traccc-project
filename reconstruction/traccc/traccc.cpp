@@ -1,10 +1,10 @@
 /**
- * @file reco_gpu.cpp
+ * @file traccc.cpp
  * @brief Reconstruction chain run on the GPU through the CUDA algorithms.
- *        The chain itself is in reco.hpp; this file only defines the backend.
+ *        The chain itself is in traccc.hpp; this file only defines the backend.
  */
 
-#include "reco.hpp"
+#include "traccc.hpp"
 #include "traccc/cuda/clusterization/clusterization_algorithm.hpp"
 #include "traccc/cuda/clusterization/measurement_sorting_algorithm.hpp"
 #include "traccc/cuda/finding/combinatorial_kalman_filter_algorithm.hpp"

@@ -98,8 +98,7 @@ def particle_pt(folder, event):
         pT in GeV, indexed by particle_id.
     """
     particles = pd.read_csv(event_file(folder, event, "particles_initial"))
-    return pd.Series(np.hypot(particles["px"], particles["py"]).to_numpy(),
-                     index=particles["particle_id"])
+    return pd.Series(np.hypot(particles["px"], particles["py"]).to_numpy(), index=particles["particle_id"])
 
 
 def describe(detector, n_events):

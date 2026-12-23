@@ -4,7 +4,7 @@ set -euo pipefail
 ACTS_URL=https://github.com/acts-project/acts.git
 ACTS_COMMIT=b4053980d9107a0b507e72f0f3e5720bc6d4b823
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 project=$(pwd)
 
 CUDA_ROOT=${CUDA_ROOT:-/usr/local/cuda-13.0}
@@ -71,13 +71,13 @@ cmake --build "$BUILD_DIR" -j "$JOBS"
 step "Installing traccc in $INSTALL_DIR"
 cmake --install "$BUILD_DIR" > /dev/null
 
-step "Configuring and compiling src/ in $PROJECT_BUILD_DIR"
-cmake -S src -B "$PROJECT_BUILD_DIR" \
+step "Configuring and compiling the project programs in $PROJECT_BUILD_DIR"
+cmake -S . -B "$PROJECT_BUILD_DIR" \
     "-DCMAKE_PREFIX_PATH=$INSTALL_DIR;$prefix_path"
 cmake --build "$PROJECT_BUILD_DIR" -j "$JOBS"
 
 step "Done. Programs in $PROJECT_BUILD_DIR/bin:"
-programs=(traccc_toy_mc traccc_reco_gpu traccc_hough_reco)
+programs=(toy_mc traccc_reco hough_reco)
 for program in "${programs[@]}"; do
     ls -l "$PROJECT_BUILD_DIR/bin/$program" 2>/dev/null || echo "  (missing: $program)"
 done

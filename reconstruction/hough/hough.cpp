@@ -1,6 +1,6 @@
 /**
- * @file hough_reco.cpp
- * @brief Track reconstruction with the Hough transform (hough.hpp), on the spacepoints written by `traccc_reco_gpu --write-spacepoints`.
+ * @file hough.cpp
+ * @brief Track reconstruction with the Hough transform (hough.hpp), on the spacepoints written by `traccc_reco --write-spacepoints`.
  */
 
 #include "utils.hpp"
@@ -76,7 +76,7 @@ std::vector<spacepoint_row> read_spacepoints(const std::filesystem::path& path) 
 }
 
 /**
- * @brief Writes the tracks of one event in the format of csv_writer.hpp, plus some columns of the Hough fit at the end of tracks.csv.
+ * @brief Writes the tracks of one event in a csv file.
  * @param folder Output folder (it must exist).
  * @param event Event number, used in the file names.
  * @param rows Spacepoints of the event, as read by read_spacepoints().
@@ -163,7 +163,7 @@ event_result process_event(std::size_t event, const std::filesystem::path& path,
 /// @brief Command line of the program
 struct command_line {
     std::filesystem::path input;                                                ///< Spacepoints folder (--input-directory or the first plain argument)
-    std::filesystem::path config_path = "src/reconstruction/hough/hough.conf";  ///< Configuration file (--config)
+    std::filesystem::path config_path = "reconstruction/hough/hough.conf";  ///< Configuration file (--config)
     std::filesystem::path output = RECO_DATA_DIR "/reco_hough";                 ///< Output folder (--output)
     unsigned int n_threads = 1;                                                 ///< Events processed in parallel (--threads)
     std::size_t events = 0;                                                     ///< Events to process, 0 = all (--input-events)
@@ -182,7 +182,7 @@ std::string usage(const std::string& program) {
            "  --input-events     number of events to process (default: all)\n"
            "  --input-skip       number of events to skip (default: 0)\n"
            "  --threads          events processed in parallel (default: 1)\n"
-           "  --config           configuration file (default: src/reconstruction/hough/hough.conf)\n"
+           "  --config           configuration file (default: reconstruction/hough/hough.conf)\n"
            "  --output           output folder (default: " RECO_DATA_DIR "/reco_hough)\n"
            "  --<key>            any key of the configuration file, e.g. --finding-min-transverse-momentum=0.8,\n"
            "                     replaces its value in the file\n";
@@ -276,7 +276,7 @@ int main(int argc, char* argv[]) {
             events[event] = entry.path();
         }
 
-        if (events.empty()) {throw std::runtime_error("No event*-spacepoints.csv in " + input.string() + " (run traccc_reco_gpu with --write-spacepoints)");}
+        if (events.empty()) {throw std::runtime_error("No event*-spacepoints.csv in " + input.string() + " (run traccc_reco with --write-spacepoints)");}
         if (cl.events > 0 && events.size() < cl.events) {
             std::cerr << "WARNING: " << cl.events << " events requested, only " << events.size() << " found in " << input.string() << '\n';
         }

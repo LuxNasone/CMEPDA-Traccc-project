@@ -1,10 +1,10 @@
 # Build of the toy MC simulation of the project, against an installed traccc
 # (cmake --install of traccc-build, see build.sh):
-#   traccc_toy_mc   toy detector simulation (detray toy geometry, traccc
-#                   simulator with the seed offset of seeded_simulator.hpp)
+#   toy_mc   toy detector simulation (detray toy geometry, traccc
+#            simulator with the seed offset of seeded_simulator.hpp)
 #
 # Usage, from the project folder:
-#   cmake -S src/simulation -B sim-build \
+#   cmake -S simulation -B sim-build \
 #         -DCMAKE_PREFIX_PATH="$PWD/traccc-install;$HOME/local"
 #   cmake --build sim-build -j 16
 # The executable is written to sim-build/bin.
@@ -13,8 +13,8 @@ project(cmepda_simulation LANGUAGES CXX)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/../common/cmepda.cmake")
 
-add_executable(traccc_toy_mc ToyMC.cpp)
-target_link_libraries(traccc_toy_mc PRIVATE
+add_executable(toy_mc toy_mc.cpp)
+target_link_libraries(toy_mc PRIVATE
     vecmem::core
     traccc::io
     traccc::core
@@ -24,4 +24,4 @@ target_link_libraries(traccc_toy_mc PRIVATE
     detray::test_common
     covfie::core
     Boost::filesystem)
-cmepda_executable(traccc_toy_mc)
+cmepda_executable(toy_mc)

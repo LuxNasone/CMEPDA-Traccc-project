@@ -86,16 +86,13 @@ def read_truth(folder, event):
         momentum (tpx, tpy, tpz) of the hit; particles with particle_id, q, pt,
         eta, p and n_true_meas.
     """
-    meas = pd.read_csv(event_file(folder, event, "measurements"),
-                       usecols=["measurement_id", "geometry_id", "local0", "local1"])
+    meas = pd.read_csv(event_file(folder, event, "measurements"), usecols=["measurement_id", "geometry_id", "local0", "local1"])
     links = pd.read_csv(event_file(folder, event, "measurement-simhit-map"))
-    hits = pd.read_csv(event_file(folder, event, "hits"),
-                       usecols=["particle_id", "tpx", "tpy", "tpz"])
+    hits = pd.read_csv(event_file(folder, event, "hits"), usecols=["particle_id", "tpx", "tpy", "tpz"])
     hits["hit_id"] = np.arange(len(hits))   # hit_id = row of the hits file
     meas = meas.merge(links, on="measurement_id").merge(hits, on="hit_id")
 
-    particles = pd.read_csv(event_file(folder, event, "particles_initial"),
-                            usecols=["particle_id", "px", "py", "pz", "q"])
+    particles = pd.read_csv(event_file(folder, event, "particles_initial"), usecols=["particle_id", "px", "py", "pz", "q"])
     particles["pt"] = np.hypot(particles["px"], particles["py"])
     particles["p"] = np.sqrt(particles["pt"] ** 2 + particles["pz"] ** 2)
     particles["eta"] = np.arcsinh(particles["pz"] / particles["pt"].where(particles["pt"] > 0))
@@ -125,11 +122,9 @@ def match_measurements(reco, truth, tolerance):
     """
     reco = reco.reset_index(drop=True).rename_axis("reco_row").reset_index()
     pairs = reco.merge(truth, on="geometry_id", suffixes=("", "_true"))
-    pairs["dist"] = np.hypot(pairs["local0"] - pairs["local0_true"],
-                             pairs["local1"] - pairs["local1_true"])
+    pairs["dist"] = np.hypot(pairs["local0"] - pairs["local0_true"], pairs["local1"] - pairs["local1_true"])
     pairs = pairs[pairs["dist"] <= tolerance]
-    best = pairs.loc[pairs.groupby("reco_row")["dist"].idxmin(),
-                     ["reco_row", "particle_id", "dist", "tpx", "tpy", "tpz"]]
+    best = pairs.loc[pairs.groupby("reco_row")["dist"].idxmin(), ["reco_row", "particle_id", "dist", "tpx", "tpy", "tpz"]]
     return reco.merge(best, on="reco_row", how="left")
 
 

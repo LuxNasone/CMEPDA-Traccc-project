@@ -2,7 +2,8 @@
 set -euo pipefail
 
 if [ $# -lt 1 ]; then
-    echo "Usage: $0 <traccc run folder>... [-- extra traccc_hough_reco options]" >&2
+    echo "Usage: $0 <traccc run folder>... [-- extra hough_reco options]" >&2
+    echo "  <traccc run folder>: data/<campaign>/gpu/layers_<L>/reco_traccc/threads_<N>/run_<P>" >&2
     exit 1
 fi
 
@@ -25,9 +26,8 @@ for arg in "${extra[@]+"${extra[@]}"}"; do
     esac
 done
 
-app=${PROJECT_BUILD_DIR:-build}/bin/traccc_hough_reco
-config=${HOUGH_CONFIG:-src/reconstruction/hough/hough.conf}
-results=${HOUGH_RESULTS:-results/reco_hough}/$threads_dir
+app=${PROJECT_BUILD_DIR:-build}/bin/hough_reco
+config=${HOUGH_CONFIG:-reconstruction/hough/hough.conf}
 
 if [ ! -x "$app" ]; then
     echo "Application not found: $app (run this script from the project folder)" >&2
@@ -37,7 +37,6 @@ if [ ! -f "$config" ]; then
     echo "Configuration file not found: $config" >&2
     exit 1
 fi
-mkdir -p "$results"
 
 failed=()
 for folder in "${folders[@]}"; do
@@ -48,14 +47,22 @@ for folder in "${folders[@]}"; do
     data=$(realpath "$folder")
     if [ -d "$data/spacepoints" ]; then
         sp_dir="$data/spacepoints"
-        dataset=$(basename "$data")
     elif [ "$(basename "$data")" = "spacepoints" ]; then
         sp_dir="$data"
-        dataset=$(basename "$(dirname "$data")")
+        data=$(dirname "$data")
     else
-        echo "No spacepoints/ in $folder (run run_reco.sh with --write-spacepoints; skipped)" >&2
+        echo "No spacepoints/ in $folder (run run_traccc.sh with --write-spacepoints; skipped)" >&2
         continue
     fi
+    if [[ ! "$data" =~ ^(.+)/gpu/(layers_[0-9]+)/reco_traccc/threads_[0-9]+/(run_[0-9]+)$ ]]; then
+        echo "Not a <campaign>/gpu/layers_<L>/reco_traccc/threads_<N>/run_<P> folder: $folder (skipped)" >&2
+        failed+=("$folder")
+        continue
+    fi
+    campaign=${BASH_REMATCH[1]}
+    layers=${BASH_REMATCH[2]}
+    run=${BASH_REMATCH[3]}
+    dataset=$(basename "$campaign")/$layers/$run
 
     defaults=(
         "--input-directory=$sp_dir"
@@ -76,7 +83,7 @@ for folder in "${folders[@]}"; do
         fi
     done
 
-    run_dir="$results/$dataset"
+    run_dir="$campaign/hough/$layers/reco_hough/$threads_dir/$run"
     logs_dir="$run_dir/logs"
     tracks_dir="$run_dir/hough"
     log="$logs_dir/hough_reco.log"
@@ -103,6 +110,6 @@ for folder in "${folders[@]}"; do
 done
 
 if [ ${#failed[@]} -gt 0 ]; then
-    echo "Failed datasets: ${failed[*]} (see the logs in $results)" >&2
+    echo "Failed datasets: ${failed[*]}" >&2
     exit 1
 fi
