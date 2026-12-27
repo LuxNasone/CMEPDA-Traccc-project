@@ -1,6 +1,6 @@
 # Analysis
 
-All the scripts are in Python, assumed to be run in the `venv` with the `requirements.txt` installed:
+All the scripts are in Python and must run in the `venv` with the `requirements.txt` installed:
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
@@ -10,22 +10,19 @@ pip install -r requirements.txt
 The analysis has a single program, `report.py`, which draws all the plots in one PDF:
 
 ```bash
-python3 analysis/report.py                    # build, analysing only what changed
-python3 analysis/report.py --status           # tell what would be analysed again
-python3 analysis/report.py -j 8               # 8 processes for the events of a run
-python3 analysis/report.py -s timing          # only some sections
-python3 analysis/report.py --reanalyse        # analyse every run again
+python3 analysis/report.py                    
+python3 analysis/report.py --status           
+python3 analysis/report.py -j 8              
+python3 analysis/report.py -s timing          
+python3 analysis/report.py --reanalyse        
 ```
 
-What goes in the report (folders, backends, sections, reference multiplicity,
-matching cuts) is set in `analysis/report.conf`. Next to the PDF, the folder
-`report_tables` holds the numbers of every section as CSV, and `report.json`
-records how the report was made.
+Report contents (folders, backends, sections, reference multiplicity,
+matching cuts) are set in `analysis/report.conf`. Next to the PDF, the folder
+`report_tables` holds a summary of every section as CSV, and `report.json`
+records that report configuration .
 
 ## Structure
-
-The code is split by stage: the modules that compute never draw, and the ones
-that draw never read a file.
 
 | Module | Stage | What it does |
 | --- | --- | --- |
@@ -40,9 +37,7 @@ that draw never read a file.
 | `report.py` | | configuration, sections, PDF |
 
 The fast stage returns tables of two shapes only, which the primitives draw:
-*curves* (`group, x, y` and the errors) and *histograms* (`group, lo, hi, value`,
-with a table of statistics per group).
+*curves* (`group, x, y` and the errors) and *histograms* (`group, lo, hi, value`, with a table of statistics per group).
 
-The matching of the 48 runs takes a few minutes with `-j 12`; it is cached in
-`results/cache` and redone only for the runs whose files, cuts or code of
-`matching.py` changed. Everything else is redone at every build, in about 20 s.
+The matching is the slowest part: it is cached in `results/cache` and redone only for modified runs. 
+Everything else is redone at every build.

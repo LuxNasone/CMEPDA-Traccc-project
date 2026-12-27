@@ -4,10 +4,13 @@
 
 ## Brief description
 
-This project measures the performance of the [traccc](https://github.com/acts-project/traccc)
-track reconstruction library on GPU. The events are generated through a toy Montecarlo and a
-reconstruction program runs the full traccc chain (clusterization, spacepoint
-formation, seeding, track finding, track fitting) on each event.
+This project includes a tool for usage and performance testing of [traccc](https://github.com/acts-project/traccc)
+a tracking library on GPU. 
+Includes:
+- toy Monte Carlo, to simulate the test dataset 
+- traccc reconstruction program
+- Hough transform CPU algorithm (used for performance comparison) 
+- analysis programs (creates a report with results plots).
 
 ## Requirements
 
@@ -17,24 +20,23 @@ formation, seeding, track finding, track fitting) on each event.
 - Boost 1.78 or above
 - Python 3 with the packages of `requirements.txt`:
   ```bash
-  python3 -m venv venv && source venv/bin/activate
+  python3 -m venv venv
+  source venv/bin/activate
   pip install -r requirements.txt
   ```
 
-ACTS & traccc: `build.sh` takes care of them.
+ACTS & traccc: see next section.
 
 ## Project build
 
-Starting from a clone, the script
+Starting from a clone, the script `build.sh`:
 
-1. downloads ACTS (which contains traccc) at the commit the project was
-   developed with; ACTS is used as it is, without changes;
-2. configures traccc in `traccc-build/` (only the first time);
+1. downloads ACTS (contains traccc)
+2. configures traccc in `traccc-build/`;
 3. compiles traccc and installs it in `traccc-install/`;
-4. compiles the programs of the project (`CMakeLists.txt`) in `build/`:
-   `toy_mc`, `hough_reco` and `traccc_reco`, all in `build/bin/`.
+4. compiles the programs of the project (`CMakeLists.txt`) in `build/`: `toy_mc`, `hough_reco` and `traccc_reco`, all in `build/bin/`.
 
-It can be run again at any time, e.g. after changing the code: only what changed is compiled.
+It can be run again at any change, only what changed is compiled.
 Settings, through environment variables:
 
 | Variable | Meaning | Default |
@@ -54,7 +56,7 @@ generate part of its code.
 
 ## Tests
 
-To run tests (in venv):
+To run tests:
 
 ```bash
 source venv/bin/activate
