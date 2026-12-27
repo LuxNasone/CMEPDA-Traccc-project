@@ -25,6 +25,7 @@ if(NOT traccc_FOUND)
         find_package(detray REQUIRED)
         find_package(covfie REQUIRED)
         find_package(Boost REQUIRED COMPONENTS filesystem)
+        find_package(CUDAToolkit REQUIRED)
     endif()
 endif()
 
@@ -58,7 +59,8 @@ if(traccc_FOUND)
         detray::detectors
         vecmem::cuda
         traccc::cuda
-        traccc::cuda_utils)
+        traccc::cuda_utils
+        CUDA::cudart)  # traccc.cpp calls the CUDA runtime directly
     reco_setup(traccc_reco)
 else()
     message(WARNING "traccc not found: traccc_reco is not built, only hough_reco")

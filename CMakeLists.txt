@@ -19,6 +19,7 @@ find_package(traccc REQUIRED)
 find_package(detray REQUIRED)
 find_package(covfie REQUIRED)
 find_package(Boost REQUIRED COMPONENTS filesystem)
+find_package(CUDAToolkit REQUIRED)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/common/cmepda.cmake")
 

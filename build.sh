@@ -72,7 +72,8 @@ cmake --install "$BUILD_DIR" > /dev/null
 
 step "Configuring and compiling the project programs in $PROJECT_BUILD_DIR"
 cmake -S . -B "$PROJECT_BUILD_DIR" \
-    "-DCMAKE_PREFIX_PATH=$INSTALL_DIR;$prefix_path"
+    "-DCMAKE_PREFIX_PATH=$INSTALL_DIR;$prefix_path" \
+    "-DCUDAToolkit_ROOT=$CUDA_ROOT"
 cmake --build "$PROJECT_BUILD_DIR" -j "$JOBS"
 
 step "Done. Programs in $PROJECT_BUILD_DIR/bin:"
