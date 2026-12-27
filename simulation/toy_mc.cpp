@@ -28,7 +28,6 @@
 #include "traccc/options/track_propagation.hpp"
 #include "traccc/simulation/event_generators.hpp"
 #include "traccc/simulation/measurement_smearer.hpp"
-#include "traccc/simulation/simulator.hpp"
 #include "traccc/simulation/smearing_writer.hpp"
 
 #include <detray/test/common/build_toy_detector.hpp>
@@ -37,6 +36,7 @@
 
 #include <boost/filesystem.hpp>
 
+#include "seeded_simulator.hpp"
 #include "utils.hpp"
 
 using namespace traccc;
@@ -52,7 +52,6 @@ struct toy_config {
   std::vector<std::string> traccc_args;            ///< Keys passed directly to traccc (e.g. gen-nparticles)
   std::vector<float> barrel_radii{};               ///< Radii of the barrel layers [mm], one per layer (key barrel-radii); empty = the radii of the detray toy detector
   std::vector<unsigned int> barrel_phi_modules{};  ///< Modules in phi of every barrel layer, same length as barrel_radii (key barrel-phi-modules)
-  unsigned int barrel_z_modules = 14u;             ///< Modules along z of every barrel layer (key barrel-z-modules)
   double beampipe_radius_mm = 19.;                 ///< Radius of the beam pipe [mm] (key beampipe-radius-mm)
   double thickness_um = 110.;                      ///< Thickness of the modules [um], the same used by the digitization (key thickness-um)
 };
@@ -111,15 +110,13 @@ toy_config read_config(const std::string& path) {
       else if (key == "seed") {cfg.seed = static_cast<std::uint64_t>(std::stoull(value));} 
       else if (key == "barrel-radii") {cfg.barrel_radii = parse_list<float>(value);} 
       else if (key == "barrel-phi-modules") {cfg.barrel_phi_modules = parse_list<unsigned int>(value);} 
-      else if (key == "barrel-z-modules") {cfg.barrel_z_modules = utils::to_unsigned(key, value);}
       else if (key == "beampipe-radius-mm") {cfg.beampipe_radius_mm = utils::to_double(key, value);}
       else if (key == "thickness-um") {cfg.thickness_um = utils::to_double(key, value);}
       else {cfg.traccc_args.push_back("--" + key + "=" + value);}
     } catch (const std::exception&) {throw std::runtime_error("Invalid value for " + key + ": " + value);}
   }
 
-  // Limits of the detray toy detector: the barrel is 1 m long (14 modules) and the beam pipe is in a volume of radius 25 mm
-  if (cfg.barrel_z_modules < 2u || cfg.barrel_z_modules > 14u) {throw std::runtime_error("barrel-z-modules must be between 2 and 14");}
+  // In the detray toy detector the beam pipe is in a volume of radius 25 mm
   if (cfg.beampipe_radius_mm <= 0. || cfg.beampipe_radius_mm >= 25.) {throw std::runtime_error("beampipe-radius-mm must be between 0 and 25 (excluded)");}
   if (cfg.thickness_um <= 0.) {throw std::runtime_error("thickness-um must be positive");}
   return cfg;
@@ -157,15 +154,13 @@ int simulate(const toy_config& cfg,
     if (cfg.barrel_radii.size() != cfg.barrel || cfg.barrel_phi_modules.size() != cfg.barrel) {
       throw std::invalid_argument("barrel-radii and barrel-phi-modules need one value per barrel layer ""(barrel = " + std::to_string(cfg.barrel) + ")");
     }
-    // The first element is the beam pipe, the others are the layers
+    // The first element is the beam pipe, the others are the layers. The modules along z must be 14: with fewer, detray fails
     toy_cfg.m_barrel_layer_radii.resize(1u);
     toy_cfg.m_barrel_binning.resize(1u);
     for (std::size_t i = 0u; i < cfg.barrel_radii.size(); ++i) {
       toy_cfg.m_barrel_layer_radii.push_back(cfg.barrel_radii[i] * mm);
-      toy_cfg.m_barrel_binning.push_back({cfg.barrel_phi_modules[i], cfg.barrel_z_modules});
+      toy_cfg.m_barrel_binning.push_back({cfg.barrel_phi_modules[i], 14u});
     }
-  } else {
-    for (std::size_t i = 1u; i < toy_cfg.m_barrel_binning.size(); ++i) {toy_cfg.m_barrel_binning[i].second = cfg.barrel_z_modules;}
   }
   toy_cfg.m_barrel_layer_radii.front() = static_cast<scalar>(cfg.beampipe_radius_mm) * mm;
   toy_cfg.module_mat_thickness(static_cast<scalar>(cfg.thickness_um / 1000.) * mm);
@@ -195,7 +190,7 @@ int simulate(const toy_config& cfg,
 
   boost::filesystem::create_directories(full_path);
 
-  auto sim = traccc::simulator<detector_type, b_field_t, generator_type, writer_type>(
+  auto sim = traccc::seeded_simulator<detector_type, b_field_t, generator_type, writer_type>(
           generation_opts.ptc_type, generation_opts.events, det, field,
           std::move(generator), std::move(smearer_writer_cfg), full_path);
   sim.get_config().propagation = propagation_opts;
