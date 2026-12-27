@@ -1,7 +1,5 @@
-# Functions shared by the reconstruction scripts (run_traccc.sh, run_hough.sh).
-# To be loaded with source, not executed.
+#!/usr/bin/env bash
 
-# Splits "<folder>... [-- option...]" into the arrays folders and extra
 parse_arguments() {
     folders=()
     extra=()
