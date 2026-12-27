@@ -54,7 +54,6 @@ if [ ! -f "$BUILD_DIR/CMakeCache.txt" ] || [ "$RECONFIGURE" = 1 ]; then
         "${cuda_options[@]}" \
         "-DBoost_ROOT=$BOOST_ROOT" "-DCMAKE_PREFIX_PATH=$prefix_path" \
         -DACTS_USE_SYSTEM_EIGEN3=OFF \
-        "-DACTS_CODEGEN_PREBUILT_DIR=$project/prebuilt-codegen" \
         "-DCMAKE_INSTALL_PREFIX=$INSTALL_DIR"
 else
     step "Configuration found in $BUILD_DIR (RECONFIGURE=1 to redo it)"
