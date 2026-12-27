@@ -49,8 +49,8 @@ Settings, through environment variables:
 
 Example: `CUDA_ROOT=/usr/local/cuda-12.6 JOBS=4 ./build.sh`
 
-`prebuilt-codegen/` holds code that ACTS would otherwise generate with Python
-during the build; it avoids extra Python dependencies on the build machine.
+The first build needs an internet connection: ACTS downloads `uv` and Python to
+generate part of its code.
 
 ## Tests
 

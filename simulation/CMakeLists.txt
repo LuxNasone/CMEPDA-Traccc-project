@@ -11,6 +11,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(cmepda_simulation LANGUAGES CXX)
 
+if(NOT traccc_FOUND)
+    find_package(traccc REQUIRED)
+    find_package(detray REQUIRED)
+    find_package(covfie REQUIRED)
+    find_package(Boost REQUIRED COMPONENTS filesystem)
+endif()
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/../common/cmepda.cmake")
 
 add_executable(toy_mc toy_mc.cpp)

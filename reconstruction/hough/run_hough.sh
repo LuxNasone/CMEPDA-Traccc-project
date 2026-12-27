@@ -1,42 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../common/run_lib.sh"
+
 if [ $# -lt 1 ]; then
     echo "Usage: $0 <traccc run folder>... [-- extra hough_reco options]" >&2
     echo "  <traccc run folder>: data/<campaign>/gpu/layers_<L>/reco_traccc/threads_<N>/run_<P>" >&2
     exit 1
 fi
 
-folders=()
-extra=()
-while [ $# -gt 0 ]; do
-    if [ "$1" = "--" ]; then
-        shift
-        extra=("$@")
-        break
-    fi
-    folders+=("$1")
-    shift
-done
+parse_arguments "$@"
 
-threads_dir="threads_1"
-for arg in "${extra[@]+"${extra[@]}"}"; do
-    case "$arg" in
-        --threads=*) threads_dir="threads_${arg#--threads=}" ;;
-    esac
-done
+threads_dir="threads_$(extra_value threads 1)"
 
 app=${PROJECT_BUILD_DIR:-build}/bin/hough_reco
 config=${HOUGH_CONFIG:-reconstruction/hough/hough.conf}
 
-if [ ! -x "$app" ]; then
-    echo "Application not found: $app (run this script from the project folder)" >&2
-    exit 1
-fi
-if [ ! -f "$config" ]; then
-    echo "Configuration file not found: $config" >&2
-    exit 1
-fi
+check_files "$app" "$config"
 
 failed=()
 for folder in "${folders[@]}"; do
@@ -69,19 +49,7 @@ for folder in "${folders[@]}"; do
         "--config=$config"
     )
 
-    options=()
-    for default in "${defaults[@]}"; do
-        key=${default%%=*}
-        overridden=false
-        for arg in "${extra[@]+"${extra[@]}"}"; do
-            if [ "${arg%%=*}" = "$key" ]; then
-                overridden=true
-            fi
-        done
-        if [ "$overridden" = false ]; then
-            options+=("$default")
-        fi
-    done
+    select_options "${defaults[@]}"
 
     run_dir="$campaign/hough/$layers/reco_hough/$threads_dir/$run"
     logs_dir="$run_dir/logs"
@@ -109,7 +77,4 @@ for folder in "${folders[@]}"; do
     echo "Saved in $run_dir"
 done
 
-if [ ${#failed[@]} -gt 0 ]; then
-    echo "Failed datasets: ${failed[*]}" >&2
-    exit 1
-fi
+report_failed "${failed[@]+"${failed[@]}"}"

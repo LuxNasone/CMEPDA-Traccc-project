@@ -58,8 +58,9 @@ toy_mc_value() {
 }
 seed=$(common seed)
 campaign=$(common output-directory)
-if [ -z "$seed" ] || [ -z "$campaign" ]; then
-    echo "The [common] section must contain seed and output-directory" >&2
+thickness=$(common thickness-um)
+if [ -z "$seed" ] || [ -z "$campaign" ] || [ -z "$thickness" ]; then
+    echo "The [common] section must contain seed, output-directory and thickness-um" >&2
     exit 1
 fi
 layers=$(toy_mc_value barrel)
@@ -84,12 +85,14 @@ digi_conf=$tmp/toy_digitization.conf
     echo "# Written by run_simulation.sh from $config"
     printf '%s\n' "$entries" | awk -F'\t' '$1 == "toy_mc" { print $2 " = " $3 }'
     echo "seed = $seed"
+    echo "thickness-um = $thickness"
     echo "output-directory = $out_dir"
 } > "$toy_conf"
 {
     echo "# Written by run_simulation.sh from $config"
     printf '%s\n' "$entries" | awk -F'\t' '$1 == "digitization" { print $2 " = " $3 }'
     echo "seed = $seed"
+    echo "thickness-um = $thickness"
 } > "$digi_conf"
 
 echo "==> Simulation: $out"

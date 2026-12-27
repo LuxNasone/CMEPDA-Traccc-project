@@ -52,6 +52,9 @@ struct toy_config {
   std::vector<std::string> traccc_args;            ///< Keys passed directly to traccc (e.g. gen-nparticles)
   std::vector<float> barrel_radii{};               ///< Radii of the barrel layers [mm], one per layer (key barrel-radii); empty = the radii of the detray toy detector
   std::vector<unsigned int> barrel_phi_modules{};  ///< Modules in phi of every barrel layer, same length as barrel_radii (key barrel-phi-modules)
+  unsigned int barrel_z_modules = 14u;             ///< Modules along z of every barrel layer (key barrel-z-modules)
+  double beampipe_radius_mm = 19.;                 ///< Radius of the beam pipe [mm] (key beampipe-radius-mm)
+  double thickness_um = 110.;                      ///< Thickness of the modules [um], the same used by the digitization (key thickness-um)
 };
 
 /**
@@ -108,9 +111,17 @@ toy_config read_config(const std::string& path) {
       else if (key == "seed") {cfg.seed = static_cast<std::uint64_t>(std::stoull(value));} 
       else if (key == "barrel-radii") {cfg.barrel_radii = parse_list<float>(value);} 
       else if (key == "barrel-phi-modules") {cfg.barrel_phi_modules = parse_list<unsigned int>(value);} 
+      else if (key == "barrel-z-modules") {cfg.barrel_z_modules = utils::to_unsigned(key, value);}
+      else if (key == "beampipe-radius-mm") {cfg.beampipe_radius_mm = utils::to_double(key, value);}
+      else if (key == "thickness-um") {cfg.thickness_um = utils::to_double(key, value);}
       else {cfg.traccc_args.push_back("--" + key + "=" + value);}
     } catch (const std::exception&) {throw std::runtime_error("Invalid value for " + key + ": " + value);}
   }
+
+  // Limits of the detray toy detector: the barrel is 1 m long (14 modules) and the beam pipe is in a volume of radius 25 mm
+  if (cfg.barrel_z_modules < 2u || cfg.barrel_z_modules > 14u) {throw std::runtime_error("barrel-z-modules must be between 2 and 14");}
+  if (cfg.beampipe_radius_mm <= 0. || cfg.beampipe_radius_mm >= 25.) {throw std::runtime_error("beampipe-radius-mm must be between 0 and 25 (excluded)");}
+  if (cfg.thickness_um <= 0.) {throw std::runtime_error("thickness-um must be positive");}
   return cfg;
 }
 
@@ -141,19 +152,23 @@ int simulate(const toy_config& cfg,
   detray::toy_det_config<scalar> toy_cfg{};
   toy_cfg.n_brl_layers(cfg.barrel).n_edc_layers(cfg.endcap);
 
+  const scalar mm = traccc::unit<scalar>::mm;
   if (!cfg.barrel_radii.empty() || !cfg.barrel_phi_modules.empty()) {
     if (cfg.barrel_radii.size() != cfg.barrel || cfg.barrel_phi_modules.size() != cfg.barrel) {
       throw std::invalid_argument("barrel-radii and barrel-phi-modules need one value per barrel layer ""(barrel = " + std::to_string(cfg.barrel) + ")");
     }
-    const scalar mm = traccc::unit<scalar>::mm;
-    toy_cfg.m_barrel_layer_radii = {19.f * mm};
-    toy_cfg.m_barrel_binning = {{0u, 0u}};
+    // The first element is the beam pipe, the others are the layers
+    toy_cfg.m_barrel_layer_radii.resize(1u);
+    toy_cfg.m_barrel_binning.resize(1u);
     for (std::size_t i = 0u; i < cfg.barrel_radii.size(); ++i) {
       toy_cfg.m_barrel_layer_radii.push_back(cfg.barrel_radii[i] * mm);
-      toy_cfg.m_barrel_binning.push_back({cfg.barrel_phi_modules[i], 14u});
+      toy_cfg.m_barrel_binning.push_back({cfg.barrel_phi_modules[i], cfg.barrel_z_modules});
     }
+  } else {
+    for (std::size_t i = 1u; i < toy_cfg.m_barrel_binning.size(); ++i) {toy_cfg.m_barrel_binning[i].second = cfg.barrel_z_modules;}
   }
-  toy_cfg.module_mat_thickness(0.11f * traccc::unit<scalar>::mm);
+  toy_cfg.m_barrel_layer_radii.front() = static_cast<scalar>(cfg.beampipe_radius_mm) * mm;
+  toy_cfg.module_mat_thickness(static_cast<scalar>(cfg.thickness_um / 1000.) * mm);
   const auto [det, name_map] = detray::build_toy_detector<traccc::default_algebra>(host_mr, toy_cfg);
 
   using generator_type = detray::random_track_generator<traccc::free_track_parameters<>, uniform_gen_t>;

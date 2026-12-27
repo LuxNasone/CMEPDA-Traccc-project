@@ -1,32 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../common/run_lib.sh"
+
 if [ $# -lt 1 ]; then
     echo "Usage: $0 <simulated run>... [-- extra traccc options]" >&2
     echo "  <simulated run>: data/<campaign>/simulation/layers_<L>/run_<P>" >&2
     exit 1
 fi
 
-folders=()
-extra=()
-while [ $# -gt 0 ]; do
-    if [ "$1" = "--" ]; then
-        shift
-        extra=("$@")
-        break
-    fi
-    folders+=("$1")
-    shift
-done
+parse_arguments "$@"
 
-n_threads=1
-n_gpus=1
-for arg in "${extra[@]+"${extra[@]}"}"; do
-    case "$arg" in
-        --threads=*) n_threads=${arg#--threads=} ;;
-        --gpus=*) n_gpus=${arg#--gpus=} ;;
-    esac
-done
+n_threads=$(extra_value threads 1)
+n_gpus=$(extra_value gpus 1)
 threads_dir="threads_${n_threads}"
 if [ "$n_gpus" != 1 ]; then
     threads_dir="${threads_dir}_gpus_${n_gpus}"
@@ -35,21 +21,18 @@ fi
 app=${PROJECT_BUILD_DIR:-build}/bin/traccc_reco
 config=${RECO_CONFIG:-reconstruction/traccc/traccc.conf}
 
-if [ ! -x "$app" ]; then
-    echo "Application not found: $app (run this script from the project folder)" >&2
-    exit 1
-fi
-if [ ! -f "$config" ]; then
-    echo "Configuration file not found: $config" >&2
-    exit 1
-fi
+check_files "$app" "$config"
 
 conf_options=()
 while IFS= read -r line || [ -n "$line" ]; do
     line=${line%%#*}
     line=$(echo "$line" | xargs)
     if [ -n "$line" ]; then
-        conf_options+=("$line")
+        # "key = value" -> "--key=value", the form of the command line
+        if [[ "$line" =~ ^([^=]*[^=\ ])\ *=\ *(.*)$ ]]; then
+            line="${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+        fi
+        conf_options+=("--${line#--}")
     fi
 done < "$config"
 
@@ -80,19 +63,7 @@ for folder in "${folders[@]}"; do
         "${conf_options[@]+"${conf_options[@]}"}"
     )
 
-    options=()
-    for default in "${defaults[@]}"; do
-        key=${default%%=*}
-        overridden=false
-        for arg in "${extra[@]+"${extra[@]}"}"; do
-            if [ "${arg%%=*}" = "$key" ]; then
-                overridden=true
-            fi
-        done
-        if [ "$overridden" = false ]; then
-            options+=("$default")
-        fi
-    done
+    select_options "${defaults[@]}"
 
     run_dir="$campaign/gpu/$layers/reco_traccc/$threads_dir/$run"
     logs_dir="$run_dir/logs"
@@ -139,7 +110,4 @@ for folder in "${folders[@]}"; do
     echo "Saved in $run_dir"
 done
 
-if [ ${#failed[@]} -gt 0 ]; then
-    echo "Failed datasets: ${failed[*]}" >&2
-    exit 1
-fi
+report_failed "${failed[@]+"${failed[@]}"}"

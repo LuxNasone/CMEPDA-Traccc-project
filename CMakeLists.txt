@@ -13,6 +13,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(cmepda_exam LANGUAGES CXX)
 
+# Found here once for all the subfolders: finding traccc (and so ACTS) a second
+# time fails, because ACTS would create the Eigen3::Eigen target twice.
+find_package(traccc REQUIRED)
+find_package(detray REQUIRED)
+find_package(covfie REQUIRED)
+find_package(Boost REQUIRED COMPONENTS filesystem)
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/common/cmepda.cmake")
 
 add_subdirectory(simulation)

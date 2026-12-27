@@ -4,9 +4,9 @@
 #
 # It runs once per build (include_guard): in the build of the whole project
 # CMakeLists.txt loads it, and the subfolders inherit everything from
-# there. This also finds the external packages only once: finding traccc
-# (and so ACTS) a second time fails, because ACTS would create the
-# Eigen3::Eigen target twice.
+# there. The external packages are not searched here but in the
+# CMakeLists.txt files, before including this one: hough_reco does not
+# need them.
 #
 # Defines:
 #   CMEPDA_COMMON_DIR          this folder (shared headers, e.g. utils.hpp)
@@ -24,14 +24,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 set(CMEPDA_COMMON_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
-find_package(traccc REQUIRED)
-find_package(detray REQUIRED)
-find_package(covfie REQUIRED)
-find_package(Boost REQUIRED COMPONENTS filesystem)
-find_package(Threads REQUIRED)
-
-get_filename_component(_cmepda_traccc_lib_dir "${traccc_DIR}/../.." ABSOLUTE)
-list(APPEND CMAKE_BUILD_RPATH "${_cmepda_traccc_lib_dir}")
+if(traccc_FOUND)
+    get_filename_component(_cmepda_traccc_lib_dir "${traccc_DIR}/../.." ABSOLUTE)
+    list(APPEND CMAKE_BUILD_RPATH "${_cmepda_traccc_lib_dir}")
+endif()
 if(Boost_DIR)
     get_filename_component(_cmepda_boost_lib_dir "${Boost_DIR}/../.." ABSOLUTE)
     list(APPEND CMAKE_BUILD_RPATH "${_cmepda_boost_lib_dir}")
