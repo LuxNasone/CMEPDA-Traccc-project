@@ -1,35 +1,10 @@
-"""Pages of the simulated detectors: their table, one event and the hit density."""
+"""Pages of the simulated detectors: one event and the hit density."""
 
 import numpy as np
 from matplotlib import colors, pyplot as plt, ticker
 
-from plots import primitives as draw
-
 ## Names of the views
 VIEWS = {"xy": "transverse", "rz": "longitudinal"}
-
-
-def detector_table(table, n_events):
-    """Table of the detectors (`detector.describe`, one row each).
-
-    Parameters
-    ----------
-    table : pandas.DataFrame
-    n_events : int
-        Events whose hits were read.
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    cells = [[f"{r['layers']:g}", r["run"], f"{r['barrel_layers_found']}", r["radii_mm"],
-              f"{r['modules_with_hits']}", f"{r['hits_per_particle']:.0f}"]
-             for _, r in table.iterrows()]
-    return draw.table_page(
-        ["Detector\n(layers)", "Run drawn", "Barrel layers\nfound in the hits",
-         "Barrel radii [mm]", "Modules\nwith hits", "Hits per particle\n(median)"],
-        cells, "Detectors", f"Measured on the hits of the first {n_events} events of the "
-        "run drawn; hit density from the run of [detector] density_run.", col_width=2.0)
 
 
 def _coordinates(hits, view):

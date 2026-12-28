@@ -9,34 +9,29 @@ import physics
 import timing
 from plots import comparison, primitives, reconstruction
 from plots import timing as timing_pages
-from plots.style import display_name, fmt, legend_text, retitle, shared_legend, signed
+from plots.style import display_name, legend_text, retitle, shared_legend, signed
 from test_physics import fake_result
-from test_timing import series_dict, summaries
+from test_timing import summaries
 
 
 def suptitle(fig):
     """Title of a page (Figure.get_suptitle only exists from matplotlib 3.8)."""
-    return fig._suptitle.get_text() if fig._suptitle is not None else fig.axes[0].get_title()
+    return fig._suptitle.get_text()
 
 
 # --- style ---------------------------------------------------------------------------------
 
 def test_formats():
-    assert fmt(0.12345) == "0.123" and fmt(np.nan) == "-" and fmt(None) == "-"
     assert signed(0.0123) == "+0.012" and signed(-0.00001) == "0.000"
     assert legend_text("a", "b") == "a: b" and legend_text("", "") is None
     assert display_name("hough") == "Hough"
 
 
-def test_retitle_pages_and_tables():
+def test_retitle():
     fig = plt.figure()
     fig.suptitle("Time per step")
     retitle(fig, prefix="Traccc", suffix=", 7 layers")
     assert suptitle(fig) == "Traccc: Time per step, 7 layers"
-    table = primitives.table_page(["a"], [["1"]], "Key results")
-    retitle(table, prefix="Hough")
-    assert suptitle(table) == "Hough: Key results"
-    retitle(None, prefix="x")                                # no page: nothing to do
 
 
 def test_shared_legend_one_entry_per_label():
@@ -93,43 +88,32 @@ def test_stacked_bars_skip_missing_components():
     assert ax.patches[2].get_y() == 1.0                       # on top of "a"
 
 
-def test_table_page_has_one_row_per_line():
-    fig = primitives.table_page(["a", "b"], [["1", "2"], ["3", "4"]], "Title", note="note")
-    table = fig.axes[0].tables[0]
-    assert max(r for r, _ in table.get_celld()) == 2
-    assert fig.axes[0].texts[0].get_text() == "note"
-
-
 # --- pages ---------------------------------------------------------------------------------
 
 def physics_summary():
     rows = [{"backend": b, "layers": layers, "particles": p, "efficiency": 0.9,
              "fake_rate": 0.01, "duplicate_rate": 0.1, "reconstructable": 100,
              "mean_purity": 0.99, "mean_measurements": 7.0, "res_pt_rel": 0.01,
-             "res_phi_mrad": 0.1, "res_theta_mrad": 0.2, "pull_qop_sigma": 1.0}
+             "res_phi_mrad": 0.1, "res_theta_mrad": 0.2}
             for b in ("traccc", "hough") for layers in (4, 6) for p in (10, 100)]
     return pd.DataFrame(rows)
 
 
-def test_reconstruction_pages():
+def test_rates():
     summary = physics_summary()
-    traccc = summary[summary["backend"] == "traccc"]
-    assert reconstruction.layer_table(traccc, 1000) is None
-    assert reconstruction.layer_table(traccc, 10).axes[0].tables
-    rates = reconstruction.rates(traccc)
+    rates = reconstruction.rates(summary[summary["backend"] == "traccc"])
     assert len(rates.axes) == 3
     assert [t.get_text() for t in rates.legends[0].get_texts()] == ["4 layers", "6 layers"]
 
 
 def test_detail_pages():
-    """All the pages with traccc; without chi2 and pulls for the Hough transform."""
+    """All the pages with traccc; without chi2 for the Hough transform."""
     dist = physics.distributions({"4 layers": fake_result(seed=1), "6 layers": fake_result()})
     figs = reconstruction.detail_pages(dist, 100)
-    assert len(figs) == 7
+    assert len(figs) == 4
     assert all(suptitle(f).endswith("\n100 particles per event") for f in figs)
-    assert len(figs[-1].axes) == 4                            # pulls
-    hough = {"4 layers": fake_result(pulls=False, fitted=False)}
-    assert len(reconstruction.detail_pages(physics.distributions(hough), 100)) == 5
+    hough = {"4 layers": fake_result(fitted=False)}
+    assert len(reconstruction.detail_pages(physics.distributions(hough), 100)) == 3
 
 
 def test_zoomed_limits():
@@ -141,26 +125,54 @@ def test_zoomed_limits():
     assert reconstruction.zoomed_limits(np.nan, np.nan)[0] == 0.0
 
 
-def test_timing_size_pages():
-    """Table, time and throughput, time per step; no time per step for the Hough transform."""
-    table = pd.concat(series_dict().values()).assign(layers=7, t_read_ms=0.1, t_seeding_ms=0.5)
-    figs = timing_pages.size_pages(table, "traccc")
-    assert [suptitle(f) for f in figs] == ["Timing study: key results, 7 layers",
-                                           "Reconstruction time and throughput, 7 layers",
-                                           "Time per step, 7 layers"]
-    time_page = figs[1]
-    assert not time_page.axes[0].containers and time_page.axes[0].lines   # no error bars
-    assert len(timing_pages.size_pages(table, "hough")) == 2
+def timing_table(backend):
+    """Runs of one backend, with the columns of the timing pages."""
+    table = summaries().assign(t_reco_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
+    return table[table["backend"] == backend]
+
+
+def test_timing_thread_pages():
+    """Against the particles and the layers, one line per threads; no steps for the Hough."""
+    figs = timing_pages.thread_pages(timing_table("traccc"), [6], 100, "traccc")
+    assert [suptitle(f) for f in figs] == [
+        "Reconstruction time and throughput against the particles, 6 layers",
+        "Reconstruction time and throughput against the layers, 100 particles per event",
+        "Time per step, 6 layers"]
+    for fig, x in zip(figs, ([10, 100], [4, 6])):
+        assert len(fig.axes) == 2 and not fig.axes[0].child_axes      # a single x axis
+        assert [line.get_xdata().tolist() for line in fig.axes[0].lines] == [x, x]
+        assert [t.get_text() for t in fig.legends[0].get_texts()] == ["1 thread", "8 threads"]
+    assert len(timing_pages.thread_pages(timing_table("hough"), [6], 100, "hough")) == 2
+    assert len(timing_pages.thread_pages(timing_table("hough"), [], 100, "hough")) == 3
+
+
+def test_breakdowns_two_panels_per_row():
+    """Eight numbers of threads: four rows of two panels."""
+    table = timing_table("traccc")
+    fig = timing_pages.breakdowns({f"{n} threads": table.head(2) for n in range(8)})
+    grid = fig.axes[0].get_subplotspec().get_gridspec()
+    assert (grid.nrows, grid.ncols) == (4, 2)
 
 
 def test_timing_layer_pages():
-    table = summaries().assign(t_reco_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
-    traccc = table[table["backend"] == "traccc"]
+    """Particles on x, one line per detector."""
+    traccc = timing_table("traccc")
     figs = timing_pages.layer_pages(traccc, timing.best_throughput(traccc), "traccc")
-    assert len(figs) == 5
+    assert len(figs) == 4
     assert "GPU occupancy" in suptitle(figs[-1])
-    hough = table[table["backend"] == "hough"]
-    assert len(timing_pages.layer_pages(hough, timing.best_throughput(hough), "hough")) == 3
+    throughput = figs[2].axes[0]
+    assert [line.get_label() for line in throughput.lines] == ["4 layers: 8 threads",
+                                                                "6 layers: 8 threads"]
+    assert throughput.lines[0].get_xdata().tolist() == [10, 100]
+    hough = timing_table("hough")
+    assert len(timing_pages.layer_pages(hough, timing.best_throughput(hough), "hough")) == 2
+
+
+def test_best_threads_text():
+    """One number if constant, otherwise where it changes."""
+    best = pd.DataFrame({"particles": [50, 5, 10], "best_threads": [16, 8, 8]})
+    assert timing_pages.best_threads_text(best) == "8 threads, 16 from 50 particles"
+    assert timing_pages.best_threads_text(best.iloc[1:]) == "8 threads"
 
 
 def test_comparison_pages():
@@ -176,9 +188,6 @@ def test_comparison_pages():
     ratios = timing.ratio_map(table, timing.best_throughput(table), "traccc", "hough")
     assert len(comparison.timing_ratios(ratios, "traccc", "hough").axes) == 4
     assert comparison.timing_ratios(ratios.iloc[:0], "traccc", "hough") is None
-    costs = timing.cost_table(table, summary)
-    assert comparison.cost_table(costs, 10).axes[0].tables
-    assert comparison.cost_table(costs, 5) is None
 
 
 @pytest.mark.parametrize("view", ["xy", "rz"])

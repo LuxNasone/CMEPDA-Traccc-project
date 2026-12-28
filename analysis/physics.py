@@ -10,7 +10,7 @@ the functions here turn them into what the pages draw, in two shapes only:
 *histogram*
     a long DataFrame with the columns ``group``, ``lo``, ``hi`` (bin edges)
     and ``value`` (count or density), plus a table of statistics with one
-    row per group (number of entries, width, Gaussian fit, ...).
+    row per group (number of entries, width, ...).
 
 A run is passed as ``{label: result}``, ``result`` as returned by
 `matching.analyse`; the labels become the groups. Nothing here reads a file
@@ -20,17 +20,13 @@ or draws.
 import numpy as np
 import pandas as pd
 
-from matching import PULLS
-from stats import clopper_pearson, gaussian_core_fit, histogram, robust_width
+from stats import clopper_pearson, histogram, robust_width
 
 ## Smallest number of tracks in a bin of the resolution curves
 MIN_TRACKS_PER_BIN = 50
 
 ## Residuals whose distributions are drawn
 RESIDUALS = ("rel_pt", "res_phi", "res_theta")
-
-## Categories of tracks whose length is drawn
-LENGTH_CATEGORIES = ("matched", "duplicate")
 
 
 # --- the two shapes ------------------------------------------------------------------------
@@ -78,18 +74,6 @@ def span_edges(values, bins, log=False):
     if log:
         return np.geomspace(low, high * (1 + 1e-9), bins + 1)
     return np.linspace(low, high + 1e-9 * abs(high), bins + 1)
-
-
-def integer_edges(values):
-    """Bins of width 1 centred on the integers of a set of values.
-
-    Examples
-    --------
-    >>> integer_edges([3, 5]).tolist()
-    [2.5, 3.5, 4.5, 5.5]
-    """
-    values = pd.Series(values, dtype=float).dropna()
-    return np.arange(values.min(), values.max() + 2) - 0.5
 
 
 def _tables(runs, name):
@@ -213,8 +197,8 @@ def binned_width(t, column, by, edges):
     return out.reset_index(drop=True)
 
 
-def resolution_curves(runs, column, by, scale=1.0):
-    """Resolution of a parameter against the track length or the pT, every run.
+def resolution_curves(runs, column, scale=1.0):
+    """Resolution of a parameter against the true pT (8 logarithmic bins), every run.
 
     Parameters
     ----------
@@ -222,9 +206,6 @@ def resolution_curves(runs, column, by, scale=1.0):
         Label -> result of `matching.analyse`.
     column : str
         Residual column.
-    by : {"n_meas", "pt_hit"}
-        Measurements on the track (one bin per value) or true pT (8
-        logarithmic bins).
     scale : float, optional
         Factor of the widths (1e3 for mrad).
 
@@ -234,50 +215,18 @@ def resolution_curves(runs, column, by, scale=1.0):
         A curve; empty if no bin has enough tracks.
     """
     residuals = _tables(runs, "residuals")
-    values = pd.concat([t[by] for t in residuals.values()]).dropna()
+    values = pd.concat([t["pt_hit"] for t in residuals.values()]).dropna()
     if values.empty:
         return pd.DataFrame(columns=["group", "x", "y", "y_err"])
-    edges = (integer_edges(values) if by == "n_meas"
-             else np.geomspace(values.min(), values.max() * 1.0001, 9))
-    parts = [binned_width(t, column, by, edges).assign(group=label)
+    edges = np.geomspace(values.min(), values.max() * 1.0001, 9)
+    parts = [binned_width(t, column, "pt_hit", edges).assign(group=label)
              for label, t in residuals.items()]
     out = pd.concat(parts, ignore_index=True)
     out[["y", "y_err"]] *= scale
     return out
 
 
-# --- tracks and fit ------------------------------------------------------------------------
-
-def track_length(runs, categories=LENGTH_CATEGORIES):
-    """Measurements per track of every category of tracks.
-
-    Short duplicates point to tracks split in two pieces.
-
-    Parameters
-    ----------
-    runs : dict
-        Label -> result of `matching.analyse`.
-    categories : tuple of str, optional
-
-    Returns
-    -------
-    (pandas.DataFrame, pandas.DataFrame)
-        Histogram (counts) and statistics (tracks, mean), both with a column
-        ``category``; the runs without tracks of a category are left out of
-        it.
-    """
-    tracks = _tables(runs, "tracks")
-    edges = integer_edges(pd.concat([t["n_meas"] for t in tracks.values()]))
-    hists, stats = [], []
-    for category in categories:
-        samples = {label: t.loc[t["category"] == category, "n_meas"].dropna()
-                   for label, t in tracks.items()}
-        samples = {label: n for label, n in samples.items() if len(n)}
-        hists.append(histograms(samples, edges).assign(category=category))
-        stats += [{"category": category, "group": label, "tracks": len(n), "mean": n.mean()}
-                  for label, n in samples.items()]
-    return pd.concat(hists, ignore_index=True), pd.DataFrame(stats)
-
+# --- fit -----------------------------------------------------------------------------------
 
 def chi2_histograms(runs):
     """Distribution of chi2/ndf of the fitted tracks of every run.
@@ -303,35 +252,6 @@ def chi2_histograms(runs):
     return histograms(samples, np.linspace(0, 4, 41), density=True), stats
 
 
-def pull_histograms(runs):
-    """Pulls of phi, theta, q/p and pT, with a Gaussian fit of their core.
-
-    Parameters
-    ----------
-    runs : dict
-        Label -> result of `matching.analyse`.
-
-    Returns
-    -------
-    (pandas.DataFrame, pandas.DataFrame) or None
-        Histogram (densities, -5 to 5) and fits (mu, sigma and their
-        errors), both with a column ``pull``; ``None`` without pulls (no
-        covariance in the tracks files).
-    """
-    residuals = {label: t for label, t in _tables(runs, "residuals").items() if PULLS[0] in t}
-    if not residuals:
-        return None
-    hists, fits = [], []
-    for pull in PULLS:
-        samples = {label: t[pull].dropna() for label, t in residuals.items()}
-        samples = {label: v for label, v in samples.items() if len(v)}
-        hists.append(histograms(samples, np.linspace(-5, 5, 51), density=True)
-                     .assign(pull=pull))
-        fits += [{"pull": pull, "group": label, **gaussian_core_fit(v)}
-                 for label, v in samples.items()]
-    return pd.concat(hists, ignore_index=True), pd.DataFrame(fits)
-
-
 def distributions(runs):
     """Everything the detail pages of a set of runs draw.
 
@@ -344,22 +264,15 @@ def distributions(runs):
     -------
     dict
         ``efficiency_pt``, ``efficiency_eta`` (curves); ``residuals``
-        (column -> histogram and statistics, or ``None``); ``length``;
-        ``resolution_n_meas``, ``resolution_pt`` (residual column -> curve);
-        ``chi2`` and ``pulls`` (or ``None``).
+        (column -> histogram and statistics, or ``None``);
+        ``resolution_pt`` (residual column -> curve); ``chi2`` (or ``None``).
     """
-    resolution = {"n_meas": {}, "pt_hit": {}}
-    for by, curves in resolution.items():
-        curves["rel_pt"] = resolution_curves(runs, "rel_pt", by)
-        curves["res_phi"] = resolution_curves(runs, "res_phi", by, scale=1e3)
     return {"efficiency_pt": efficiency_curves(runs, "pt", 12, log=True),
             "efficiency_eta": efficiency_curves(runs, "eta", 10),
             "residuals": {column: residual_histograms(runs, column) for column in RESIDUALS},
-            "length": track_length(runs),
-            "resolution_n_meas": resolution["n_meas"],
-            "resolution_pt": resolution["pt_hit"],
-            "chi2": chi2_histograms(runs),
-            "pulls": pull_histograms(runs)}
+            "resolution_pt": {"rel_pt": resolution_curves(runs, "rel_pt"),
+                              "res_phi": resolution_curves(runs, "res_phi", scale=1e3)},
+            "chi2": chi2_histograms(runs)}
 
 
 # --- comparison of the backends ------------------------------------------------------------

@@ -30,7 +30,7 @@ def test_report_is_built_and_then_reused(tmp_path):
     tables = tmp_path / "out" / "report_tables"
     summary = pd.read_csv(tables / "reconstruction_traccc_summary.csv")
     assert summary["efficiency"].tolist() == pytest.approx([2 / 3] * 2, abs=1e-3)
-    assert (tables / "comparison_costs.csv").is_file()
+    assert (tables / "comparison_timing_ratio_traccc_hough.csv").is_file()
 
     second = build(config)
     assert second["runs_analysed_again"] == []

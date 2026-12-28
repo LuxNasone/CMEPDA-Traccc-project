@@ -5,7 +5,6 @@ Pure functions of numpy arrays: no files, no pandas tables, no plots.
 
 import numpy as np
 from scipy import stats
-from scipy.optimize import curve_fit
 
 
 def robust_width(values):
@@ -73,58 +72,6 @@ def clopper_pearson(k, n, cl=0.6827):
     low = np.where(n > 0, low, np.nan)
     high = np.where(n > 0, high, np.nan)
     return eff, eff - low, high - eff
-
-
-def gaussian_core_fit(values, n_sigma=3.0, bins=60):
-    """Binned least-squares Gaussian fit of the core of a distribution.
-
-    The fit range is ``median +- n_sigma * robust_width``, so the tails do not
-    drive the result; the bin errors are Poisson (``sqrt(n)``).
-
-    Parameters
-    ----------
-    values : array_like
-        Sample to fit.
-    n_sigma : float, optional
-        Half width of the fit range in units of the robust width.
-    bins : int, optional
-        Number of bins in the fit range.
-
-    Returns
-    -------
-    dict
-        ``mu``, ``mu_err``, ``sigma``, ``sigma_err``, ``chi2``, ``ndf`` and the
-        fraction of the sample outside the range (``outside``); NaN values if
-        the fit cannot be done.
-    """
-    nan = {"mu": np.nan, "mu_err": np.nan, "sigma": np.nan, "sigma_err": np.nan,
-           "chi2": np.nan, "ndf": 0, "outside": np.nan}
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    width = robust_width(values)
-    if values.size < 50 or not width > 0:
-        return nan
-    centre = np.median(values)
-    edges = np.linspace(centre - n_sigma * width, centre + n_sigma * width, bins + 1)
-    counts, _ = np.histogram(values, edges)
-    x = 0.5 * (edges[1:] + edges[:-1])
-    bin_width = edges[1] - edges[0]
-    good = counts > 0
-
-    def model(xx, norm, mu, sigma):
-        return norm * bin_width * stats.norm.pdf(xx, mu, sigma)
-
-    try:
-        popt, pcov = curve_fit(model, x[good], counts[good],
-                               p0=(counts.sum(), centre, width),
-                               sigma=np.sqrt(counts[good]), absolute_sigma=True)
-    except RuntimeError:
-        return nan
-    chi2 = float(np.sum(((counts[good] - model(x[good], *popt)) / np.sqrt(counts[good])) ** 2))
-    errors = np.sqrt(np.diag(pcov))
-    inside = np.count_nonzero((values >= edges[0]) & (values <= edges[-1]))
-    return {"mu": popt[1], "mu_err": errors[1], "sigma": abs(popt[2]), "sigma_err": errors[2],
-            "chi2": chi2, "ndf": int(good.sum() - 3), "outside": 1.0 - inside / values.size}
 
 
 def median_error(sigma, n):

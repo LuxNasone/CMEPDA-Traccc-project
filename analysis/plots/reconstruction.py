@@ -6,10 +6,9 @@ From the summary of its runs (one row each) and from the distributions of
 
 import numpy as np
 from matplotlib import pyplot as plt
-from scipy import stats
 
 from plots import primitives as draw
-from plots.style import finish_legend, fmt, legend_text, retitle, shared_legend
+from plots.style import finish_legend, legend_text, retitle, shared_legend
 
 ## Rates drawn against the particles: column, label
 RATES = (("efficiency", "Efficiency"), ("fake_rate", "Fake rate"),
@@ -23,48 +22,9 @@ RESIDUALS = (("rel_pt", r"$(p_T^{\mathrm{reco}} - p_T^{\mathrm{true}})\,/\,p_T^{
              ("res_theta", r"$\theta_{\mathrm{reco}} - \theta_{\mathrm{true}}$ [rad]",
               r"$\theta$ resolution"))
 
-## Resolutions against the track length or the pT: column, axis label
+## Resolutions against the pT: column, axis label
 RESOLUTIONS = (("rel_pt", r"Relative $p_T$ resolution"),
                ("res_phi", r"$\phi$ resolution [mrad]"))
-
-## Pulls: column, name of the parameter
-PULLS = (("pull_phi", r"$\phi$"), ("pull_theta", r"$\theta$"), ("pull_qop", r"$q/p$"),
-         ("pull_pt", r"$p_T$"))
-
-
-def layer_table(summary, particles):
-    """Key numbers of every detector, for one multiplicity.
-
-    Parameters
-    ----------
-    summary : pandas.DataFrame
-        One row per run of the backend.
-    particles : int
-
-    Returns
-    -------
-    matplotlib.figure.Figure or None
-        ``None`` without runs of that multiplicity.
-    """
-    s = summary[summary["particles"] == particles].sort_values("layers")
-    if s.empty:
-        return None
-    headers = ["Layers", "Reconstr.\nparticles", "Efficiency", "Fake rate",
-               "Duplicate rate", "Purity", "Meas.\nper track", "Rel. $p_T$\nresolution",
-               r"$\phi$ res." "\n[mrad]", r"$\theta$ res." "\n[mrad]",
-               r"Pull $\sigma$" "\n" r"$q/p$"]
-    cells = [[f"{r['layers']:g}", f"{int(r['reconstructable'])}",
-              fmt(r["efficiency"], ".4f"), fmt(r["fake_rate"], ".4f"),
-              fmt(r["duplicate_rate"], ".4f"), fmt(r["mean_purity"], ".3f"),
-              fmt(r["mean_measurements"], ".2f"), fmt(r["res_pt_rel"]),
-              fmt(r["res_phi_mrad"]), fmt(r["res_theta_mrad"]),
-              fmt(r.get("pull_qop_sigma", np.nan), ".3f")]
-             for _, r in s.iterrows()]
-    note = (f"{particles} particles per event. Resolutions: half of the 16-84% interval of "
-            "the matched tracks; pull sigma: Gaussian fit of the core (1 for correct errors).")
-    return draw.table_page(headers, cells, "Physics performance against the number of layers",
-                           note, col_width=1.25)
-
 
 def rates(summary):
     """Efficiency, fake and duplicate rates against the particles, one line per detector.
@@ -192,54 +152,15 @@ def residuals(distributions, colours):
     return fig
 
 
-def track_length(length, colours):
-    """Measurements per track, one panel per category of tracks.
-
-    Parameters
-    ----------
-    length : (pandas.DataFrame, pandas.DataFrame)
-        Histogram and statistics of `physics.track_length`.
-    colours : dict
-        Group -> colour.
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    hist, st = length
-    categories = list(dict.fromkeys(hist["category"]))
-    fig, axes = plt.subplots(1, len(categories), figsize=(5 * len(categories), 4.5),
-                             sharex=True, squeeze=False)
-    for ax, category in zip(axes[0], categories):
-        rows = st[st["category"] == category]
-        labels = {r["group"]: legend_text(r["group"], f"{r['tracks']} tracks, "
-                                                      f"mean {r['mean']:.2f}")
-                  for _, r in rows.iterrows()}
-        draw.histograms(ax, hist[hist["category"] == category], labels, colours)
-        ax.set_xlabel("measurements per track")
-        ax.set_ylabel("tracks")
-        ax.set_title(f"{category.capitalize()} tracks")
-        finish_legend(ax)
-    fig.suptitle("Track length by category")
-    fig.tight_layout()
-    return fig
-
-
-def resolution(curves, xlabel, colours, log_x=False):
-    """Resolution of pT and phi against the track length or the pT.
-
-    The relative pT resolution of a track depends strongly on its lever arm:
-    short tracks (split or with missing layers) are much worse, and this page
-    tells whether they drive the integrated resolution.
+def resolution(curves, colours):
+    """Resolution of pT and phi against the true pT.
 
     Parameters
     ----------
     curves : dict
         Residual column -> curve of `physics.resolution_curves`.
-    xlabel : str
     colours : dict
         Group -> colour.
-    log_x : bool, optional
 
     Returns
     -------
@@ -252,12 +173,11 @@ def resolution(curves, xlabel, colours, log_x=False):
     for ax, (column, ylabel) in zip(axes, RESOLUTIONS):
         draw.curves(ax, curves[column], colours=colours, ms=3)
         ax.set_ylabel(ylabel)
-        ax.set_xlabel(xlabel)
-        if log_x:
-            ax.set_xscale("log")
+        ax.set_xlabel(r"True $p_T$ at the first measurement [GeV]")
+        ax.set_xscale("log")
         ax.set_yscale("log")
         ax.grid(True, which="both", alpha=0.3)
-    fig.suptitle(f"Resolution against {xlabel[:1].lower() + xlabel[1:]} (half of the 16-84% "
+    fig.suptitle("Resolution against true $p_T$ at the first measurement (half of the 16-84% "
                  "interval, bins with $\\geq$50 tracks)")
     fig.tight_layout()
     shared_legend(fig)
@@ -295,48 +215,6 @@ def fit_quality(chi2, colours):
     return fig
 
 
-def pulls(distributions, colours):
-    """Pulls of phi, theta, q/p and pT, with the Gaussian fit of their core.
-
-    Parameters
-    ----------
-    distributions : (pandas.DataFrame, pandas.DataFrame) or None
-        Histograms and fits of `physics.pull_histograms`.
-    colours : dict
-        Group -> colour.
-
-    Returns
-    -------
-    matplotlib.figure.Figure or None
-        ``None`` without pulls.
-    """
-    if distributions is None:
-        return None
-    hist, fits = distributions
-    fig, axes = plt.subplots(2, 2, figsize=(11, 8))
-    x = np.linspace(-5, 5, 201)
-    for ax, (column, name) in zip(axes.flat, PULLS):
-        rows = fits[fits["pull"] == column]
-        labels = {r["group"]: legend_text(r["group"],
-                                          f"$\\mu$ = {r['mu']:.3f} $\\pm$ {r['mu_err']:.3f}, "
-                                          f"$\\sigma$ = {r['sigma']:.3f} $\\pm$ "
-                                          f"{r['sigma_err']:.3f}")
-                  for _, r in rows.iterrows()}
-        draw.histograms(ax, hist[hist["pull"] == column], labels, colours)
-        for _, r in rows.iterrows():
-            if np.isfinite(r["sigma"]):
-                ax.plot(x, stats.norm.pdf(x, r["mu"], r["sigma"]), color=colours[r["group"]],
-                        lw=0.8)
-        ax.plot(x, stats.norm.pdf(x), "k--", lw=0.8, label=r"$\mathcal{N}(0,1)$")
-        ax.set_xlabel(rf"pull of {name} = (fit $-$ true) / $\sigma$")
-        ax.set_ylabel("normalized tracks")
-        ax.legend()
-    fig.suptitle("Pulls of the fitted parameters (matched tracks), with a Gaussian fit "
-                 "of the core (median $\\pm$ 3 widths)")
-    fig.tight_layout()
-    return fig
-
-
 def detail_pages(dist, particles):
     """Distributions of one multiplicity, one line per detector.
 
@@ -355,12 +233,8 @@ def detail_pages(dist, particles):
     colours = {g: f"C{i % 10}" for i, g in enumerate(groups)}
     figs = [efficiency(dist["efficiency_pt"], dist["efficiency_eta"], colours),
             residuals(dist["residuals"], colours),
-            track_length(dist["length"], colours),
-            resolution(dist["resolution_n_meas"], "Measurements on the track", colours),
-            resolution(dist["resolution_pt"], r"True $p_T$ at the first measurement [GeV]",
-                       colours, log_x=True),
-            fit_quality(dist["chi2"], colours),
-            pulls(dist["pulls"], colours)]
+            resolution(dist["resolution_pt"], colours),
+            fit_quality(dist["chi2"], colours)]
     figs = [f for f in figs if f is not None]
     for fig in figs:
         retitle(fig, suffix=f"\n{particles} particles per event")

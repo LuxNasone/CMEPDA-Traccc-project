@@ -3,7 +3,7 @@
 from matplotlib import pyplot as plt
 
 from plots import primitives as draw
-from plots.style import fmt, signed
+from plots.style import signed
 
 ## Resolutions drawn against the particles: column, label
 RESOLUTIONS = (("res_pt_rel", r"Relative $p_T$ resolution"),
@@ -128,34 +128,3 @@ def physics_differences(diff, numerator, denominator):
                  f"{numerator} is higher")
     fig.tight_layout()
     return fig
-
-
-def cost_table(costs, particles):
-    """Final table: time, throughput and physics of every backend and detector.
-
-    Parameters
-    ----------
-    costs : pandas.DataFrame
-        From `timing.cost_table`.
-    particles : int
-        Multiplicity of the table.
-
-    Returns
-    -------
-    matplotlib.figure.Figure or None
-    """
-    c = costs[costs["particles"] == particles].sort_values(["layers", "backend"])
-    if c.empty:
-        return None
-    headers = ["Layers", "Backend", "Time per event\n1 thread [ms]",
-               "Best throughput\n[events/s]", "Efficiency", "Fake rate", "Duplicate rate",
-               "Rel. $p_T$\nresolution", r"$\phi$ res." "\n[mrad]"]
-    cells = [[f"{r['layers']:g}", r["backend"], fmt(r["t_reco_ms"]),
-              fmt(r["best_events_per_s"]), fmt(r["efficiency"], ".4f"),
-              fmt(r["fake_rate"], ".4f"), fmt(r["duplicate_rate"], ".4f"),
-              fmt(r["res_pt_rel"]), fmt(r["res_phi_mrad"])]
-             for _, r in c.iterrows()]
-    note = (f"{particles} particles per event. Time per event: reconstruction steps only, "
-            "fewest threads; best throughput over the threads, file reading included.")
-    return draw.table_page(headers, cells, "Timing and physics performance: summary", note,
-                           col_width=1.4)

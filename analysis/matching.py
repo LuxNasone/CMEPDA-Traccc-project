@@ -16,16 +16,15 @@ Reconstructed tracks are compared with ones from the toy:
 
 The track parameters (phi, theta, q/p, hence pT) are those of the fit on the
 surface of the first measurement of the track, and are compared with the true
-momentum of the simulated hit on the same surface. With the covariance of the
-fit in the tracks file (``cov_<a>_<b>``) the pulls are computed. The quality
-of the fit is checked with the mean chi2 against ndf, which tells a wrong count
-of the degrees of freedom from wrong measurement errors.
+momentum of the simulated hit on the same surface. The quality of the fit is
+checked with the mean chi2 against ndf, which tells a wrong count of the
+degrees of freedom from wrong measurement errors.
 
 `analyse` returns the result of a run as a *summary* (one row of numbers:
-rates with Clopper-Pearson 68% intervals, resolutions, pulls, fit checks) and
-compact *tables* (reconstructable particles, residuals and pulls of the
-matched tracks, fitted tracks, length of every track), from which `physics`
-computes the distributions without reading the files again.
+rates with Clopper-Pearson 68% intervals, resolutions, fit checks) and compact
+*tables* (reconstructable particles, residuals of the matched tracks, fitted
+tracks), from which `physics` computes the distributions without reading the
+files again.
 """
 
 from concurrent.futures import ProcessPoolExecutor
@@ -38,16 +37,10 @@ from scipy import stats as sps
 from tqdm import tqdm
 
 from layout import event_file, events_in
-from stats import clopper_pearson, gaussian_core_fit, robust_width
-
-## Pulls of the fitted parameters
-PULLS = ("pull_phi", "pull_theta", "pull_qop", "pull_pt")
-
-## Covariance columns needed by the pulls (pT also needs theta - q/p)
-COV_COLUMNS = ("cov_phi_phi", "cov_theta_theta", "cov_qop_qop", "cov_theta_qop")
+from stats import clopper_pearson, robust_width
 
 ## Columns of the matched tracks kept for the distributions
-RESIDUAL_COLUMNS = ("rel_pt", "res_phi", "res_theta", "pt_hit", "n_meas", *PULLS)
+RESIDUAL_COLUMNS = ("rel_pt", "res_phi", "res_theta", "pt_hit")
 
 ## Columns of the fitted tracks kept for the distribution of chi2/ndf
 FITTED_COLUMNS = ("chi2", "ndf")
@@ -301,59 +294,6 @@ def add_residuals(tracks):
     return t
 
 
-def has_covariance(tracks):
-    """Tell whether the tracks have the covariance of the fit. (expected only for traccc output)
-
-    Parameters
-    ----------
-    tracks : pandas.DataFrame
-
-    Returns
-    -------
-    bool
-    """
-    return set(COV_COLUMNS).issubset(tracks.columns)
-
-
-def add_pulls(t):
-    """Pulls of the fitted parameters, from the covariance of the fit.
-
-    Parameters
-    ----------
-    t : pandas.DataFrame, matched tracks with residuals (`add_residuals`) and covariance.
-
-    Returns
-    -------
-    pandas.DataFrame
-        ``t`` with pull_phi, pull_theta, pull_qop and pull_pt; NaN for the
-        tracks with a non positive variance.
-    """
-
-    # Calculates the charge over momentum residual
-    t = t.copy()
-    p_true = np.sqrt(t["tpx"] ** 2 + t["tpy"] ** 2 + t["tpz"] ** 2)
-    t["res_qop"] = t["qop"] - t["q"] / p_true
-
-    # finds the error in the covariance matrix columns (in the .csv)
-    def error(name):
-        var = t[f"cov_{name}_{name}"]
-        return np.sqrt(var.where(var > 0))
-
-    #Calculates pulls
-    t["pull_phi"] = t["res_phi"] / error("phi")
-    t["pull_theta"] = t["res_theta"] / error("theta")
-    t["pull_qop"] = t["res_qop"] / error("qop")
-
-    # pT = sin(theta) / |q/p|: error propagated with the theta - q/p block
-    abs_qop = np.abs(t["qop"])
-    d_theta = np.cos(t["theta"]) / abs_qop
-    d_qop = -np.sin(t["theta"]) * np.sign(t["qop"]) / t["qop"] ** 2
-    var_pt = (d_theta ** 2 * t["cov_theta_theta"] + d_qop ** 2 * t["cov_qop_qop"] + 2 * d_theta * d_qop * t["cov_theta_qop"])
-    pt_reco = np.sin(t["theta"]) / abs_qop
-    t["pull_pt"] = (pt_reco - t["pt_hit"]) / np.sqrt(var_pt.where(var_pt > 0))
-    return t
-
-
 def fit_quality(tracks):
     """Chi2 of the fitted tracks, with the checks of its distribution.
 
@@ -408,35 +348,22 @@ def fit_quality(tracks):
     return t, checks
 
 def fit_summary(residuals):
-    """Resolutions and pulls of the matched tracks of one run.
+    """Resolutions of the matched tracks of one run.
 
     Parameters
     ----------
-    residuals : pandas.DataFrame, matched tracks with residuals and, if available, pulls.
+    residuals : pandas.DataFrame, matched tracks with residuals (`add_residuals`).
 
     Returns
     -------
     dict
-        Robust widths of the residuals (pT relative, phi and theta in mrad);
-        for every pull its robust width and median, and mean and sigma of a
-        Gaussian fit of the core with their errors.
+        Robust widths of the residuals (pT relative, phi and theta in mrad).
     """
 
     # robust_width is defined in stats.py, just returns 16% and 84% interval, also converts in mrad angles
-    out = {"res_pt_rel": robust_width(residuals["rel_pt"]),
-           "res_phi_mrad": 1e3 * robust_width(residuals["res_phi"]),
-           "res_theta_mrad": 1e3 * robust_width(residuals["res_theta"])}
-
-    # Adds to out the all pulls, median and results of the gaussian fit
-    for column in PULLS:
-        values = residuals[column] if column in residuals else pd.Series(dtype=float)
-        out[f"{column}_width"] = robust_width(values)
-        out[f"{column}_median"] = values.median() if len(values) else np.nan
-        fit = gaussian_core_fit(values)
-        out[f"{column}_mu"], out[f"{column}_mu_err"] = fit["mu"], fit["mu_err"]
-        out[f"{column}_sigma"], out[f"{column}_sigma_err"] = fit["sigma"], fit["sigma_err"]
-
-    return out
+    return {"res_pt_rel": robust_width(residuals["rel_pt"]),
+            "res_phi_mrad": 1e3 * robust_width(residuals["res_phi"]),
+            "res_theta_mrad": 1e3 * robust_width(residuals["res_theta"])}
 
 def summarize(tracks, particles):
     """Counts, efficiency, fake and duplicate rates of one run.
@@ -497,29 +424,25 @@ def reduce_run(tracks, particles):
     dict
         ``summary`` (dict of numbers) and ``tables`` (dict of DataFrames):
         ``particles`` (pt, eta, found of the reconstructable ones),
-        ``residuals`` (`RESIDUAL_COLUMNS` of the matched tracks), ``fitted``
-        (chi2, ndf) and ``tracks`` (category, n_meas of every track).
+        ``residuals`` (`RESIDUAL_COLUMNS` of the matched tracks) and
+        ``fitted`` (chi2, ndf).
     """
 
-    # Adds residuals, pulls and fit quality to the summary table 
+    # Adds residuals and fit quality to the summary table 
     residuals = add_residuals(tracks)
-    if has_covariance(residuals):
-        residuals = add_pulls(residuals)
     fitted, checks = fit_quality(tracks)
     summary = {**summarize(tracks, particles), **fit_summary(residuals), **checks, "matched_tracks": len(residuals)}
 
     # Only keeps columns set by the user, also casts as correct type the columns in particles
     rec = particles.loc[particles["reconstructable"], ["pt", "eta", "found"]]
     rec = rec.astype({"pt": "float32", "eta": "float32", "found": bool})
-    kept = [c for c in RESIDUAL_COLUMNS if c in residuals]
 
     #Table updating (for the summary table)
     tables = {
         "particles": rec.reset_index(drop=True),
-        "residuals": residuals[kept].astype("float32").reset_index(drop=True),
+        "residuals": residuals[list(RESIDUAL_COLUMNS)].astype("float32").reset_index(drop=True),
         "fitted": (fitted[[c for c in FITTED_COLUMNS if c in fitted]].astype("float32").reset_index(drop=True)
                    if len(fitted) else pd.DataFrame(columns=list(FITTED_COLUMNS))),
-        "tracks": pd.DataFrame({"category": tracks["category"].astype("category"), "n_meas": tracks["n_meas"].astype("int16")}),
     }
     return {"summary": summary, "tables": tables}
 

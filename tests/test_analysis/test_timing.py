@@ -73,55 +73,7 @@ def test_load_series_without_files(tmp_path):
         timing.load_series(series)
 
 
-# --- against the event size ----------------------------------------------------------------
-
-def series_dict():
-    """Four thread counts of one backend, two runs each, Amdahl scaling with F = 0.1."""
-    out = {}
-    for threads in (1, 2, 4, 8):
-        rate = 10.0 / (0.1 + 0.9 / threads)
-        out[f"{threads} threads"] = pd.DataFrame({
-            "backend": "traccc", "run": ["run_10", "run_100"], "particles": [10, 100],
-            "threads": threads, "events": 100, "events_per_s": [rate, rate / 5],
-            "t_reco_ms": [1.0, 5.0], "thread_usage": 0.9, "n_spacepoints": [90, 900],
-            "n_measurements": [100, 1000], "n_seeds": [20, 300]})
-    return out
-
-
-def test_size_axis_follows_the_chain():
-    """Measurements first (traccc), spacepoints without them (Hough)."""
-    series = series_dict()
-    assert timing.size_axis(series) == "n_measurements"
-    assert list(timing.size_mappings(series, "n_measurements")) == ["n_spacepoints", "n_seeds"]
-    hough = {"a": series["1 threads"][["n_spacepoints"]]}
-    assert timing.size_axis(hough) == "n_spacepoints"
-
-
-def test_size_mappings_skip_non_monotonic():
-    s = pd.DataFrame({"n_spacepoints": [10, 100, 1000], "n_seeds": [2, 30, 400],
-                      "n_measurements": [10, 5, 1000]})
-    assert list(timing.size_mappings({"a": s}, "n_spacepoints")) == ["n_seeds"]
-
-
-def test_speedup_throughput_then_time():
-    fast = pd.Series({"events_per_s": 40.0, "t_reco_ms": 5.0})
-    slow = pd.Series({"events_per_s": 10.0, "t_reco_ms": 10.0})
-    assert timing.speedup(fast, slow) == pytest.approx(4.0)
-    assert timing.speedup(pd.Series({"t_reco_ms": 5.0}),
-                          pd.Series({"t_reco_ms": 10.0})) == pytest.approx(2.0)
-    assert np.isnan(timing.speedup(pd.Series({"t_reco_ms": 0.0}), slow.drop("events_per_s")))
-
-
-def test_key_results():
-    """Times of the smallest and largest run, speed-up against the first series."""
-    results = timing.key_results(series_dict()).set_index("series")
-    assert results.loc["1 threads", "speedup"] == pytest.approx(1.0)
-    assert results.loc["8 threads", "speedup"] == pytest.approx(1 / (0.1 + 0.9 / 8))
-    assert results.loc["8 threads", ["particles_min", "particles_max"]].tolist() == [10, 100]
-    assert results.loc["8 threads", ["t_small_ms", "t_large_ms"]].tolist() == [1.0, 5.0]
-
-
-# --- against the layers and comparison -----------------------------------------------------
+# --- throughput, occupancy, comparison -----------------------------------------------------
 
 def summaries():
     """Summaries of two backends, two detectors, two multiplicities, two thread counts."""
@@ -145,15 +97,6 @@ def test_best_throughput():
     assert row["best_threads"] == 8 and row["speedup"] == pytest.approx(5.0)
 
 
-def test_layer_summary():
-    table = summaries()
-    table = table[table["backend"] == "traccc"]
-    summary = timing.layer_summary(table, timing.best_throughput(table)).set_index("layers")
-    assert summary.loc[4, "t_small_ms"] == pytest.approx(10.0)
-    assert summary.loc[4, "t_large_ms"] == pytest.approx(19.0)
-    assert summary.loc[6, "best_threads"] == 8 and summary.loc[6, "speedup"] == 5.0
-
-
 def test_gpu_occupancy():
     """Particles in flight = particles x threads; time relative to the fewest threads."""
     table = summaries()
@@ -172,13 +115,3 @@ def test_ratio_map():
     assert len(ratios) == 4
     assert ratios["latency_gain"].tolist() == pytest.approx([4.0] * 4)
     assert ratios["throughput_gain"].tolist() == pytest.approx([4.0] * 4)
-
-
-def test_cost_table_uses_the_fewest_threads():
-    physics = pd.DataFrame([{"backend": b, "layers": 4, "particles": 10, "efficiency": 0.9,
-                             "fake_rate": 0.0, "duplicate_rate": 0.1, "res_pt_rel": 0.01,
-                             "res_phi_mrad": 0.1} for b in ("traccc", "hough")])
-    costs = timing.cost_table(summaries(), physics).set_index("backend")
-    assert len(costs) == 2                   # only the runs with physics
-    assert costs.loc["traccc", "t_reco_ms"] == pytest.approx(10.0)
-    assert costs.loc["hough", "best_events_per_s"] == pytest.approx(12.5)
