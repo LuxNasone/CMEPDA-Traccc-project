@@ -5,8 +5,8 @@ Every run writes one performance file, with one row per event: its sizes
 when it started and ended on which thread. `load_series` reduces the files
 of a timing series (one backend, detector and number of threads) to one row
 per run (`summarize`); the report caches it. The other functions combine
-these rows into what the pages draw: best throughput over the threads, key
-results, occupancy of the GPU, ratios of two backends. Nothing here draws.
+these rows into what the pages draw: best throughput over the threads,
+occupancy of the GPU, ratios of two backends. Nothing here draws.
 """
 
 import numpy as np
@@ -34,14 +34,8 @@ BREAKDOWN_STEPS = {
     "t_d2h_ms": "D2H copy",
 }
 
-## Sizes of an event, in the order of the chain: the first one that every series
-## has is the x axis of the time and throughput, the others are extra axes
-SIZE_VARIABLES = {
-    "n_measurements": "Measurements",
-    "n_spacepoints": "Spacepoints",
-    "n_seeds": "Seeds",
-    "n_found_tracks": "Found tracks",
-}
+## Sizes of an event whose median is kept, in the order of the chain
+SIZE_COLUMNS = ("n_measurements", "n_spacepoints", "n_seeds", "n_found_tracks")
 
 
 # --- performance files ---------------------------------------------------------------------
@@ -130,7 +124,7 @@ def summarize(path):
     }
     row["t_reco_err_ms"] = float(median_error(0.5 * (row["t_reco_hi_ms"] - row["t_reco_lo_ms"]),
                                               row["events"]))
-    for column in [*SIZE_VARIABLES, *BREAKDOWN_STEPS]:
+    for column in [*SIZE_COLUMNS, *BREAKDOWN_STEPS]:
         if column in data.columns:
             row[column] = data[column].median()
     if {"t_start_ms", "t_end_ms"}.issubset(data.columns):
@@ -170,123 +164,7 @@ def load_series(series):
                         threads=series.threads).reset_index(drop=True)
 
 
-# --- against the event size ----------------------------------------------------------------
-
-def size_axis(series):
-    """Size drawn on the x axis: the first of the chain that every series has.
-
-    Parameters
-    ----------
-    series : dict
-        Label -> summary of the runs.
-
-    Returns
-    -------
-    str
-        A column of `SIZE_VARIABLES`; the spacepoints if no other is common.
-    """
-    for column in SIZE_VARIABLES:
-        if all(column in s and s[column].notna().any() for s in series.values()):
-            return column
-    return "n_spacepoints"
-
-
-def size_mappings(series, x):
-    """Relation between the size on the x axis and the other sizes of an event.
-
-    The same events give the same sizes whatever the number of threads, so
-    the first series that has them is used.
-
-    Parameters
-    ----------
-    series : dict
-        Label -> summary of the runs.
-    x : str
-        Column of the x axis.
-
-    Returns
-    -------
-    dict
-        Column -> (x values, values), both increasing and > 0, in the order
-        of `SIZE_VARIABLES`.
-    """
-    mappings = {}
-    for column in (c for c in SIZE_VARIABLES if c != x):
-        for s in series.values():
-            if column not in s or x not in s:
-                continue
-            good = s[(s[x] > 0) & (s[column] > 0)].sort_values(x)
-            if len(good) < 2:
-                continue
-            xp = good[x].to_numpy(dtype=float)
-            values = good[column].to_numpy(dtype=float)
-            if np.all(np.diff(xp) > 0) and np.all(np.diff(values) > 0):
-                mappings[column] = (xp, values)
-                break
-    return mappings
-
-
-def speedup(run, reference):
-    """How many times a run is processed faster than the reference.
-
-    Ratio of the throughputs, which counts the events processed in parallel
-    too, or of the times per event if there is no throughput.
-
-    Parameters
-    ----------
-    run, reference : pandas.Series
-        Summaries of the same run.
-
-    Returns
-    -------
-    float
-        The speed-up, NaN if it cannot be computed.
-    """
-    rate, ref_rate = run.get("events_per_s", np.nan), reference.get("events_per_s", np.nan)
-    if np.isfinite(rate) and np.isfinite(ref_rate) and ref_rate > 0:
-        return rate / ref_rate
-    if run["t_reco_ms"] > 0:
-        return reference["t_reco_ms"] / run["t_reco_ms"]
-    return np.nan
-
-
-def key_results(series):
-    """Main numbers of the study against the event size, one row per series.
-
-    Parameters
-    ----------
-    series : dict
-        Label -> summary of the runs (sorted by spacepoints).
-
-    Returns
-    -------
-    pandas.DataFrame
-        Time per event of the smallest and largest run, best throughput,
-        speed-up of the largest run with respect to the first series of the
-        same backend, busy fraction of the threads.
-    """
-    rows = []
-    references = {}
-    for label, s in series.items():
-        small, large = s.iloc[0], s.iloc[-1]
-        reference = references.setdefault(s["backend"].iloc[0], large)
-        rows.append({
-            "series": label,
-            "particles_min": s["particles"].min(),
-            "particles_max": s["particles"].max(),
-            "events": int(s["events"].median()),
-            "t_small_ms": small["t_reco_ms"],
-            "t_large_ms": large["t_reco_ms"],
-            "best_events_per_s": (s["events_per_s"].max()
-                                  if "events_per_s" in s and s["events_per_s"].notna().any()
-                                  else np.nan),
-            "speedup": speedup(large, reference) if large["run"] == reference["run"] else np.nan,
-            "thread_usage": large.get("thread_usage", np.nan),
-        })
-    return pd.DataFrame(rows)
-
-
-# --- against the number of layers ----------------------------------------------------------
+# --- throughput and occupancy --------------------------------------------------------------
 
 def best_throughput(table):
     """Best throughput over the threads of every backend, detector and run.
@@ -329,38 +207,6 @@ def fewest_threads(table):
     pandas.DataFrame
     """
     return table[table["threads"] == table.groupby("backend")["threads"].transform("min")]
-
-
-def layer_summary(table, best):
-    """Key numbers of every detector of one backend.
-
-    Parameters
-    ----------
-    table : pandas.DataFrame
-        Summaries of the runs of one backend.
-    best : pandas.DataFrame
-        `best_throughput` of the same backend.
-
-    Returns
-    -------
-    pandas.DataFrame
-        layers, particles_min, particles_max, time per event of the smallest
-        and largest run with the fewest threads, and of the largest run the
-        best throughput, its threads and its speed-up over the fewest.
-    """
-    rows = []
-    for layers, g in table.groupby("layers"):
-        single = g[g["threads"] == g["threads"].min()].sort_values("particles")
-        b = best[best["layers"] == layers]
-        largest = b.loc[b["particles"].idxmax()] if not b.empty else {}
-        rows.append({"layers": layers, "particles_min": single["particles"].min(),
-                     "particles_max": single["particles"].max(),
-                     "t_small_ms": single["t_reco_ms"].iloc[0],
-                     "t_large_ms": single["t_reco_ms"].iloc[-1],
-                     "best_events_per_s": largest.get("best_events_per_s", np.nan),
-                     "best_threads": largest.get("best_threads", np.nan),
-                     "speedup": largest.get("speedup", np.nan)})
-    return pd.DataFrame(rows)
 
 
 def gpu_occupancy(table, layers=None):
@@ -430,29 +276,3 @@ def ratio_map(table, best, numerator, denominator):
     r_den = best[best["backend"] == denominator].set_index(keys)["best_events_per_s"]
     out = pd.DataFrame({"latency_gain": t_den / t_num, "throughput_gain": r_num / r_den})
     return out.dropna(how="all").reset_index()
-
-
-def cost_table(table, summary):
-    """Time per event, throughput and physics performance of every run.
-
-    Parameters
-    ----------
-    table : pandas.DataFrame
-        Timing summaries of all the runs.
-    summary : pandas.DataFrame
-        Physics summaries (backend, layers, particles).
-
-    Returns
-    -------
-    pandas.DataFrame
-        backend, layers, particles, t_reco_ms (fewest threads),
-        best_events_per_s and the physics numbers; only the runs present in
-        both.
-    """
-    keys = ["backend", "layers", "particles"]
-    best = (table.dropna(subset=["events_per_s"]).groupby(keys)["events_per_s"].max()
-            .rename("best_events_per_s"))
-    time = fewest_threads(table).set_index(keys)[["t_reco_ms"]].join(best)
-    physics = summary.set_index(keys)[["efficiency", "fake_rate", "duplicate_rate",
-                                       "res_pt_rel", "res_phi_mrad"]]
-    return time.join(physics, how="inner").reset_index()

@@ -5,7 +5,6 @@ import pandas as pd
 import pytest
 
 import detector
-import layout
 from synthetic import RADII, write_detector
 
 
@@ -42,13 +41,3 @@ def test_particle_pt(tmp_path):
     write_detector(tmp_path, n_events=1, n_particles=3)
     pt = detector.particle_pt(tmp_path, 0)
     assert list(pt.index) == [0, 1, 2] and ((pt > 0.5) & (pt < 5)).all()
-
-
-def test_describe(tmp_path):
-    write_detector(tmp_path / "layers_3" / "run_10", n_events=25, n_particles=10)
-    det = layout.find_detectors(str(tmp_path / "layers_*"), "run_10")[0]
-    row, hits, radii = detector.describe(det, n_events=20)
-    assert row["layers"] == 3 and row["run"] == "run_10"
-    assert row["barrel_layers_found"] == 3 and len(radii) == 3
-    assert row["hits_per_particle"] == 3
-    assert hits["event"].nunique() == 20

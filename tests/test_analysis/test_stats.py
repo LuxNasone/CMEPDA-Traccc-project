@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from stats import clopper_pearson, gaussian_core_fit, histogram, median_error, robust_width
+from stats import clopper_pearson, histogram, median_error, robust_width
 
 
 def test_robust_width_gaussian():
@@ -42,23 +42,6 @@ def test_clopper_pearson_on_arrays():
     """Bin by bin, NaN in the empty bins."""
     eff, low, _ = clopper_pearson([1, 2, 0], [2, 2, 0])
     assert eff[:2].tolist() == [0.5, 1.0] and np.isnan(eff[2]) and np.isnan(low[2])
-
-
-def test_gaussian_core_fit_recovers_parameters():
-    """The fit of a Gaussian with flat tails gives the mean and sigma of the core."""
-    rng = np.random.default_rng(2)
-    values = np.concatenate([rng.normal(0.1, 1.2, 50_000), rng.uniform(-50, 50, 500)])
-    fit = gaussian_core_fit(values)
-    assert fit["mu"] == pytest.approx(0.1, abs=4 * fit["mu_err"] + 0.01)
-    assert fit["sigma"] == pytest.approx(1.2, rel=0.03)
-    assert 0 < fit["outside"] < 0.05
-    assert fit["ndf"] > 0 and fit["chi2"] / fit["ndf"] < 2
-
-
-@pytest.mark.parametrize("values", [[1.0, 2.0], [3.0] * 100])
-def test_gaussian_core_fit_without_a_fit(values):
-    """Too few values, or no width, give NaN, not an exception."""
-    assert np.isnan(gaussian_core_fit(values)["sigma"])
 
 
 def test_median_error():

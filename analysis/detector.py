@@ -8,7 +8,7 @@ modules, and modules at similar radius form a layer. Nothing here draws.
 import numpy as np
 import pandas as pd
 
-from layout import event_file, events_in
+from layout import event_file
 
 ## Minimum radial gap (mm) between two barrel layers
 LAYER_GAP_MM = 10.0
@@ -99,29 +99,3 @@ def particle_pt(folder, event):
     """
     particles = pd.read_csv(event_file(folder, event, "particles_initial"))
     return pd.Series(np.hypot(particles["px"], particles["py"]).to_numpy(), index=particles["particle_id"])
-
-
-def describe(detector, n_events):
-    """What the hits of the first events of a detector show.
-
-    Parameters
-    ----------
-    detector : layout.Detector
-    n_events : int
-        Events read.
-
-    Returns
-    -------
-    (dict, pandas.DataFrame, list)
-        One row of the table of the detectors (layers, run,
-        barrel_layers_found, radii_mm, modules_with_hits,
-        hits_per_particle), the hits read and the radii of the barrel layers.
-    """
-    hits = read_hits(detector.run, events_in(detector.run, "hits")[:n_events])
-    layers, radii = find_barrel_layers(hits)
-    row = {"layers": detector.layers, "run": detector.run.name,
-           "barrel_layers_found": len(layers),
-           "radii_mm": " ".join(f"{r:.0f}" for r in radii),
-           "modules_with_hits": hits["geometry_id"].nunique(),
-           "hits_per_particle": hits.groupby(["event", "particle_id"]).size().median()}
-    return row, hits, radii

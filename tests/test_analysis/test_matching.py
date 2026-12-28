@@ -11,7 +11,6 @@ import pytest
 from scipy import stats
 
 import matching
-from stats import robust_width
 from synthetic import PARTICLES
 
 
@@ -94,7 +93,7 @@ def test_analyse_events_without_tracks(tmp_path, cuts):
         matching.analyse_events(tmp_path, tmp_path, cuts)
 
 
-# --- residuals and pulls -------------------------------------------------------------------
+# --- residuals -----------------------------------------------------------------------------
 
 def test_exact_parameters_give_zero_residuals(event):
     residuals = matching.add_residuals(event[0])
@@ -109,47 +108,6 @@ def test_phi_residual_is_wrapped():
                            "tpx": [-1.0], "tpy": [-0.01], "tpz": [0.0]})
     # True phi is just below -pi + 0.01: the residual is small, not about 2 pi
     assert abs(matching.add_residuals(tracks)["res_phi"].iloc[0]) < 0.05
-
-
-def pull_tracks(n=20_000, seed=4):
-    """Matched tracks whose parameters are the true ones smeared by their covariance."""
-    rng = np.random.default_rng(seed)
-    phi_true = rng.uniform(-np.pi, np.pi, n)
-    theta_true = rng.uniform(0.5, 2.5, n)
-    p_true = rng.uniform(1, 10, n)
-    q = rng.choice([-1, 1], n)
-    s_phi, s_theta, s_qop = 1e-3, 2e-3, 1e-3 / p_true
-    t = pd.DataFrame({
-        "category": "matched", "q": q,
-        "tpx": p_true * np.sin(theta_true) * np.cos(phi_true),
-        "tpy": p_true * np.sin(theta_true) * np.sin(phi_true),
-        "tpz": p_true * np.cos(theta_true),
-        "phi": phi_true + s_phi * rng.standard_normal(n),
-        "theta": theta_true + s_theta * rng.standard_normal(n),
-        "qop": q / p_true + s_qop * rng.standard_normal(n),
-        "cov_phi_phi": s_phi ** 2, "cov_theta_theta": s_theta ** 2,
-        "cov_qop_qop": s_qop ** 2, "cov_theta_qop": 0.0})
-    return matching.add_residuals(t)
-
-
-def test_has_covariance():
-    t = pull_tracks(10)
-    assert matching.has_covariance(t)
-    assert not matching.has_covariance(t.drop(columns="cov_theta_qop"))
-
-
-def test_pulls_are_standard_normal():
-    """Smearing by the covariance gives pulls of median 0 and width 1."""
-    t = matching.add_pulls(pull_tracks())
-    for column in matching.PULLS:
-        assert t[column].median() == pytest.approx(0.0, abs=0.03), column
-        assert robust_width(t[column]) == pytest.approx(1.0, abs=0.03), column
-
-
-def test_pulls_with_non_positive_variance_are_nan():
-    t = pull_tracks(5).assign(cov_phi_phi=[0.0, -1.0, 1e-6, 1e-6, 1e-6])
-    pulls = matching.add_pulls(t)["pull_phi"]
-    assert pulls.isna().tolist() == [True, True, False, False, False]
 
 
 # --- fit quality and summary ---------------------------------------------------------------
@@ -180,13 +138,15 @@ def test_fit_quality_without_fitted_tracks():
 
 
 def test_fit_summary():
-    summary = matching.fit_summary(matching.add_pulls(pull_tracks()))
+    """Widths of the residuals, the angles in mrad."""
+    rng = np.random.default_rng(4)
+    residuals = pd.DataFrame({"rel_pt": rng.normal(0, 0.01, 20_000),
+                              "res_phi": rng.normal(0, 1e-3, 20_000),
+                              "res_theta": rng.normal(0, 2e-3, 20_000)})
+    summary = matching.fit_summary(residuals)
+    assert summary["res_pt_rel"] == pytest.approx(0.01, rel=0.05)
     assert summary["res_phi_mrad"] == pytest.approx(1.0, rel=0.05)
     assert summary["res_theta_mrad"] == pytest.approx(2.0, rel=0.05)
-    assert summary["pull_qop_sigma"] == pytest.approx(1.0, abs=0.05)
-    # Without covariance the pull entries are NaN, not an exception
-    summary = matching.fit_summary(pull_tracks(100))
-    assert np.isnan(summary["pull_phi_width"]) and np.isnan(summary["pull_pt_sigma"])
 
 
 def test_summarize(event):
@@ -223,5 +183,4 @@ def test_analyse_tables_are_compact(result):
     assert len(tables["particles"]) == 3 and tables["particles"]["found"].sum() == 2
     assert len(tables["residuals"]) == 2
     assert tables["residuals"].dtypes.eq(np.float32).all()
-    assert sorted(tables["tracks"]["category"]) == ["duplicate", "fake", "matched", "matched"]
     assert list(tables["fitted"].columns) == ["chi2", "ndf"]

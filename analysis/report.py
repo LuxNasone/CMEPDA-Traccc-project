@@ -6,21 +6,21 @@ sections are drawn; they come in this order, the middle two once for every
 backend of ``[report] backends``:
 
 ``detector`` -> *Simulation*
-    a table of the geometry of the detectors (one per number of barrel
-    layers), then one simulated event and the hit density of the detectors
-    of ``[detector] layers``;
+    one simulated event and the hit density of the detectors of
+    ``[detector] layers``;
 ``reconstruction`` -> *<Backend>: reconstruction performance*
-    table of the detectors, rates against the particles, distributions of
-    the reference multiplicity (efficiency, residuals, track length,
-    resolutions, chi2, pulls);
+    rates against the particles, distributions of the reference
+    multiplicity (efficiency, residuals, resolutions, chi2);
 ``timing`` -> *<Backend>: timing performance*
-    the study against the event size of the detectors of ``[timing]
-    thread_layers`` (key results, time and throughput, time per step), then
-    the study against the number of layers;
+    time and throughput for every number of threads, against the particles
+    (detectors of ``[timing] thread_layers``) and against the layers, time
+    per step, then the comparison of the detectors;
 ``comparison`` -> *<Backend> and <Backend> comparison*
     resolutions and purity of every backend together, maps of the ratios of
     their timing and of the differences of their physics on layers x
-    particles, and a summary table of timing and physics.
+    particles.
+
+The numbers of the plots are also written as CSV files, next to the PDF.
 
 The work is done in three stages, each in its own modules:
 
@@ -134,7 +134,7 @@ def cuts_of(config):
 
 
 def reference_particles(config, section, available):
-    """Particle multiplicity of the detail pages and tables of a section.
+    """Particle multiplicity of the pages of a section drawn for a single one.
 
     Parameters
     ----------
@@ -307,7 +307,7 @@ class Data:
 # --- sections ------------------------------------------------------------------------------
 
 def build_detector(config):
-    """Figures and tables of the detector section.
+    """Figures of the detector section (no tables).
 
     Parameters
     ----------
@@ -323,15 +323,15 @@ def build_detector(config):
     drawn = {int(n) for n in get_list(config, "detector", "layers")}
     detectors = layout.find_detectors(config.get("detector", "simulation", fallback=""),
                                       config.get("detector", "run", fallback="run_10"))
-    figs, rows = [], []
+    figs = []
     for det in detectors:
+        if drawn and det.layers not in drawn:
+            continue
         if event not in layout.events_in(det.run, "hits"):
             LOGGER.warning("detector: no event %d in %s", event, det.run)
             continue
-        row, hits, radii = detector.describe(det, n_maps)
-        rows.append(row)
-        if drawn and det.layers not in drawn:
-            continue
+        hits = detector.read_hits(det.run, layout.events_in(det.run, "hits")[:n_maps])
+        _, radii = detector.find_barrel_layers(hits)
         one = detector.read_hits(det.run, [event])
         pt = detector.particle_pt(det.run, event)
         dense = det.run.parent / (density_run or det.run.name)
@@ -346,10 +346,7 @@ def build_detector(config):
                 fig.suptitle(f"Detector with {det.layers} barrel layers")
                 fig.tight_layout()
             figs += pages
-    table = pd.DataFrame(rows)
-    if not table.empty:
-        figs.insert(0, detector_pages.detector_table(table, n_maps))
-    return figs, {"detectors": table}
+    return figs, {}
 
 
 def build_reconstruction(config, data, backend):
@@ -361,8 +358,7 @@ def build_reconstruction(config, data, backend):
     selected = sorted((r for r in data.runs if r.backend == backend and r.particles == reference),
                       key=lambda r: r.layers)
     dist = physics.distributions({f"{r.layers} layers": data.result(r) for r in selected})
-    figs = [reconstruction_pages.layer_table(summary, reference),
-            reconstruction_pages.rates(summary),
+    figs = [reconstruction_pages.rates(summary),
             *reconstruction_pages.detail_pages(dist, reference)]
     return figs, {"summary": summary}
 
@@ -374,8 +370,8 @@ def build_timing(config, data, backend):
         return [], {}
     selected = [int(n) for n in get_list(config, "timing", "thread_layers")]
     best = timing.best_throughput(table)
-    figs = (timing_pages.size_pages(table[table["layers"].isin(selected)] if selected
-                                    else table, backend)
+    reference = reference_particles(config, "timing", table["particles"])
+    figs = (timing_pages.thread_pages(table, selected, reference, backend)
             + timing_pages.layer_pages(table, best, backend))
     return figs, {"runs": table, "best": best}
 
@@ -385,8 +381,7 @@ def build_comparison(config, data):
 
     Resolutions and purity of every backend together, then for the first
     backend against each of the others the maps of the timing ratios and of
-    the physics differences, and last the summary table of timing and
-    physics.
+    the physics differences.
     """
     first, *others = data.backends
     table = data.timing()
@@ -404,11 +399,6 @@ def build_comparison(config, data):
             diff = physics.backend_differences(summary, first, other)
             tables[f"physics_diff_{first}_{other}"] = diff
             figs.append(comparison_pages.physics_differences(diff, first, other))
-    if not summary.empty and not table.empty:
-        costs = timing.cost_table(table, summary)
-        figs.append(comparison_pages.cost_table(
-            costs, reference_particles(config, "timing", costs["particles"])))
-        tables["costs"] = costs
     return figs, tables
 
 

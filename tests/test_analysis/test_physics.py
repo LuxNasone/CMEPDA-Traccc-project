@@ -7,27 +7,21 @@ import pytest
 import physics
 
 
-def fake_result(n=4000, width=0.01, seed=0, pulls=True, fitted=True):
+def fake_result(n=4000, width=0.01, seed=0, fitted=True):
     """A run as `matching.analyse` returns it, with known distributions."""
     rng = np.random.default_rng(seed)
     pt = rng.uniform(0.6, 10, n)
     residuals = pd.DataFrame({"rel_pt": rng.normal(0, width, n),
                               "res_phi": rng.normal(0, 1e-3, n),
                               "res_theta": rng.normal(0, 2e-3, n),
-                              "pt_hit": pt, "n_meas": rng.choice([5, 6, 7], n)})
-    if pulls:
-        for column in ("pull_phi", "pull_theta", "pull_qop", "pull_pt"):
-            residuals[column] = rng.standard_normal(n)
+                              "pt_hit": pt})
     ndf = rng.choice([5, 7], n)
     return {"summary": {"chi2_ndf_mean": 1.0},
             "tables": {"particles": pd.DataFrame({"pt": pt, "eta": rng.uniform(-2, 2, n),
                                                   "found": rng.random(n) < 0.9}),
                        "residuals": residuals.astype("float32"),
                        "fitted": (pd.DataFrame({"chi2": rng.chisquare(ndf), "ndf": ndf})
-                                  if fitted else pd.DataFrame(columns=["chi2", "ndf"])),
-                       "tracks": pd.DataFrame({"category": ["matched"] * (n - 2)
-                                               + ["duplicate", "fake"],
-                                               "n_meas": rng.choice([5, 6, 7], n)})}}
+                                  if fitted else pd.DataFrame(columns=["chi2", "ndf"]))}}
 
 
 def test_histograms_long_shape():
@@ -41,7 +35,6 @@ def test_edges():
     edges = physics.span_edges([1.0, 10.0, np.nan], 4)
     assert len(edges) == 5 and edges[0] == 1.0 and edges[-1] == pytest.approx(10.0)
     assert physics.span_edges([1.0, 10.0], 2, log=True)[1] == pytest.approx(np.sqrt(10.0))
-    assert physics.integer_edges([3, 5]).tolist() == [2.5, 3.5, 4.5, 5.5]
 
 
 def test_efficiency_curve():
@@ -91,31 +84,19 @@ def test_binned_width():
 
 
 def test_resolution_curves():
-    """One point per track length; the scale turns rad into mrad."""
+    """Eight bins in pT; the scale turns rad into mrad."""
     runs = {"a": fake_result()}
-    curve = physics.resolution_curves(runs, "res_phi", "n_meas", scale=1e3)
-    assert curve["x"].tolist() == pytest.approx([5, 6, 7], abs=0.01)
-    assert curve["y"].tolist() == pytest.approx([1.0] * 3, rel=0.1)
-    assert len(physics.resolution_curves(runs, "rel_pt", "pt_hit")) == 8
+    curve = physics.resolution_curves(runs, "res_phi", scale=1e3)
+    assert len(curve) == 8 and curve["x"].is_monotonic_increasing
+    assert curve["y"].tolist() == pytest.approx([1.0] * 8, rel=0.25)
 
 
-def test_track_length():
-    hist, st = physics.track_length({"a": fake_result()})
-    st = st.set_index("category")
-    assert st.loc["matched", "tracks"] == 3998 and st.loc["duplicate", "tracks"] == 1
-    assert set(hist["category"]) == {"matched", "duplicate"}
-
-
-def test_chi2_and_pulls_need_fitted_tracks_and_covariance():
-    """The Hough transform has neither: no distribution."""
-    hough = fake_result(pulls=False, fitted=False)
+def test_chi2_needs_fitted_tracks():
+    """The Hough transform has none: no distribution."""
+    hough = fake_result(fitted=False)
     assert physics.chi2_histograms({"h": hough}) is None
-    assert physics.pull_histograms({"h": hough}) is None
-    hist, st = physics.chi2_histograms({"t": fake_result(), "h": hough})
+    _, st = physics.chi2_histograms({"t": fake_result(), "h": hough})
     assert st["group"].tolist() == ["t"] and st["mean"].iloc[0] == 1.0
-    hist, fits = physics.pull_histograms({"t": fake_result()})
-    assert set(fits["pull"]) == {"pull_phi", "pull_theta", "pull_qop", "pull_pt"}
-    assert fits["sigma"].tolist() == pytest.approx([1.0] * 4, abs=0.06)
 
 
 def test_distributions_of_the_test_event(result):
@@ -124,7 +105,6 @@ def test_distributions_of_the_test_event(result):
     # The three reconstructable particles have the same pT: one bin, 2 of 3 found
     assert dist["efficiency_pt"]["y"].max() == pytest.approx(2 / 3)
     assert dist["residuals"]["rel_pt"] is not None
-    assert dist["pulls"] is None                         # no covariance in the event
     assert dist["chi2"] is not None
 
 

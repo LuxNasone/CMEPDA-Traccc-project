@@ -3,15 +3,14 @@
 Every function draws one kind of panel from a table in one of the shapes of
 `physics` (curves: ``group, x, y``; histograms: ``group, lo, hi, value``) or
 from a summary table, so that all the pages look the same. They take the
-axes to draw on and return nothing, except `table_page`, a whole page.
+axes to draw on and return nothing.
 """
 
 import numpy as np
-from matplotlib import pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
 from matplotlib.lines import Line2D
 
-from plots.style import TABLE_TITLE, backend_style
+from plots.style import backend_style
 
 
 def _colour(colours, name, index):
@@ -170,42 +169,3 @@ def colour_style_legend(fig, colours, backends, colour_label):
                        ms=4, label=b) for b in backends]
     fig.legend(handles=by_colour + by_style, loc="lower center", bbox_to_anchor=(0.5, 0.025),
                ncol=len(by_colour) + len(by_style), handlelength=3, frameon=False)
-
-
-def table_page(headers, cells, title, note="", col_width=1.3):
-    """Page with a table, one header row.
-
-    Parameters
-    ----------
-    headers : list of str
-    cells : list of list of str
-    title : str
-    note : str, optional
-        Text under the table.
-    col_width : float, optional
-        Width of a column in inches.
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    fig, ax = plt.subplots(figsize=(max(8.0, col_width * len(headers)),
-                                    0.36 * len(cells) + 1.6))
-    ax.axis("off")
-    table = ax.table(cellText=cells, colLabels=headers, cellLoc="center", loc="center")
-    table.auto_set_font_size(False)
-    table.set_fontsize(9)
-    table.scale(1, 1.45)
-    # Columns as wide as their longest text: the rates with their errors are long
-    table.auto_set_column_width(list(range(len(headers))))
-    for (i, _), cell in table.get_celld().items():
-        cell.set_edgecolor("0.75")
-        if i == 0:
-            cell.set_text_props(weight="bold")
-            cell.set_facecolor("0.93")
-            cell.set_height(cell.get_height() * 1.9)
-    ax.set_title(title, **TABLE_TITLE)
-    if note:
-        ax.text(0.5, -0.02, note, transform=ax.transAxes, ha="center", va="top",
-                fontsize=8, color="0.3")
-    return fig

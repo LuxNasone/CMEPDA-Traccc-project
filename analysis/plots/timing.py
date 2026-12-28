@@ -1,14 +1,11 @@
-"""Pages of the timing of one backend: against the event size and against the layers."""
-
-from functools import partial
+"""Pages of the timing of one backend: against the threads and against the layers."""
 
 import numpy as np
-import pandas as pd
 from matplotlib import pyplot as plt
 
 import timing
 from plots import primitives as draw
-from plots.style import fmt, retitle, shared_legend
+from plots.style import retitle, shared_legend
 
 ## Colour of every step of the reconstruction, the same on all the pages
 STEP_COLOURS = {step: f"C{i}" for i, step in enumerate(timing.BREAKDOWN_STEPS)}
@@ -19,12 +16,8 @@ BARS = {"t_read_ms": {"label": "File reading", "color": "lightgrey", "hatch": "/
         **{step: {"label": name, "color": STEP_COLOURS[step]}
            for step, name in timing.BREAKDOWN_STEPS.items()}}
 
-## Distance between two extra axes of the event size, in inches
-AXIS_SPACING = 0.62
-
-
 def threads_label(threads):
-    """Name of a series of the study against the event size.
+    """Name of a series of the study of the threads.
 
     Examples
     --------
@@ -34,133 +27,52 @@ def threads_label(threads):
     return f"{threads:g} thread" + ("s" if threads > 1 else "")
 
 
-# --- against the event size ----------------------------------------------------------------
+# --- one line per number of threads --------------------------------------------------------
 
-def key_results(results):
-    """Table of `timing.key_results`.
+def time_and_throughput(table, x):
+    """Time per event and throughput, one line per number of threads.
 
     Parameters
     ----------
-    results : pandas.DataFrame
+    table : pandas.DataFrame
+        Summaries of the runs of one backend: of one detector for the study
+        against the particles, of one multiplicity against the layers.
+    x : {"particles", "layers"}
+        Variable of the x axis.
 
     Returns
     -------
     matplotlib.figure.Figure
     """
-    def number(value, spec):
-        return fmt(value, ",.0f" if np.isfinite(value) and abs(value) >= 1000 else spec)
-
-    headers = ["Series", "Runs", "Events\nper run",
-               "Time per event\nsmallest run [ms]", "Time per event\nlargest run [ms]",
-               "Best throughput\n[events/s]", "Speed-up vs\nfirst series",
-               "Busy threads\nlargest run"]
-    cells = [[r["series"], f"{r['particles_min']:g}-{r['particles_max']:g} particles",
-              str(r["events"]), number(r["t_small_ms"], ".3g"), number(r["t_large_ms"], ".3g"),
-              number(r["best_events_per_s"], ".3g"), number(r["speedup"], ".3g"),
-              number(r["thread_usage"], ".2f")]
-             for _, r in results.iterrows()]
-    note = ("Medians over the events of each run, first event of every thread excluded. "
-            "Time per event: reconstruction steps only, file reading and copies excluded. "
-            "Throughput: file reading included.\n"
-            "Speed-up: throughput of the largest run over the one of the first series of the "
-            "same reconstruction. Busy threads: time spent on events over threads x wall time.")
-    return draw.table_page(headers, cells, "Timing study: key results", note, col_width=1.6)
-
-
-def loglog_interp(x, xp, fp):
-    """Interpolation in log-log scale, extrapolated with the closest slope.
-
-    Parameters
-    ----------
-    x : array_like
-        Points where to evaluate (> 0).
-    xp, fp : numpy.ndarray
-        Points of the curve (> 0, ``xp`` increasing).
-
-    Returns
-    -------
-    numpy.ndarray
-    """
-    x = np.clip(np.asarray(x, dtype=float), 1e-12, None)
-    lx, lxp, lfp = np.log10(x), np.log10(xp), np.log10(fp)
-    out = np.interp(lx, lxp, lfp)
-    if len(lxp) > 1:
-        lo, hi = lx < lxp[0], lx > lxp[-1]
-        slope_lo = (lfp[1] - lfp[0]) / (lxp[1] - lxp[0])
-        slope_hi = (lfp[-1] - lfp[-2]) / (lxp[-1] - lxp[-2])
-        out[lo] = lfp[0] + slope_lo * (lx[lo] - lxp[0])
-        out[hi] = lfp[-1] + slope_hi * (lx[hi] - lxp[-1])
-    return 10. ** out
-
-
-def add_size_axes(ax, mappings):
-    """Extra x axes under the size axis, one per other size of the event.
-
-    Parameters
-    ----------
-    ax : matplotlib.axes.Axes
-        Axes with a size on x (log scale), in its final position.
-    mappings : dict
-        From `timing.size_mappings`.
-    """
-    axes_height = ax.get_position().height * ax.figure.get_figheight()
-    for k, (column, (xp, values)) in enumerate(mappings.items(), start=1):
-        secondary = ax.secondary_xaxis(
-            -AXIS_SPACING * k / axes_height,
-            functions=(partial(loglog_interp, xp=xp, fp=values),
-                       partial(loglog_interp, xp=values, fp=xp)))
-        secondary.set_xlabel(f"{timing.SIZE_VARIABLES[column]} per event (median)")
-
-
-def time_and_throughput(series):
-    """Time per event and throughput against the event size, one line per series.
-
-    The x axis is the first size of the chain that every series has
-    (measurements for traccc, spacepoints for the Hough transform); the
-    following ones are extra axes under it.
-
-    Parameters
-    ----------
-    series : dict
-        Label -> summary of the runs.
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    x = timing.size_axis(series)
-    mappings = timing.size_mappings(series, x)
-    table = pd.concat([s.assign(group=label) for label, s in series.items()],
-                      ignore_index=True)
+    table = table.sort_values("threads").assign(group=lambda t: t["threads"].map(threads_label))
     panels = [("t_reco_ms", "Reconstruction time per event [ms]",
                "Time per event, file reading excluded")]
     if "events_per_s" in table and table["events_per_s"].notna().any():
         panels.append(("events_per_s", "Throughput [events/s]",
                        "Events per second, file reading included"))
-    height = 4.8 + AXIS_SPACING * len(mappings)
-    fig, axes = plt.subplots(1, len(panels), figsize=(12 if len(panels) == 2 else 7, height),
+    fig, axes = plt.subplots(1, len(panels), figsize=(12 if len(panels) == 2 else 7, 4.8),
                              squeeze=False)
-    # The same colour for a series on both panels, even if it misses on one
-    colours = {label: f"C{i % 10}" for i, label in enumerate(series)}
+    # The same colour for a number of threads on both panels, even if it misses on one
+    colours = {label: f"C{i % 10}" for i, label in enumerate(dict.fromkeys(table["group"]))}
     for ax, (y, ylabel, title) in zip(axes[0], panels):
-        draw.curves(ax, table.dropna(subset=[x, y]), x=x, y=y, colours=colours)
-        ax.set_xscale("log")
+        draw.curves(ax, table.dropna(subset=[y]), x=x, y=y, colours=colours)
+        if x == "particles":
+            ax.set_xscale("log")
+            ax.set_xlabel("Generated particles per event")
+        else:
+            ax.set_xticks(sorted(table["layers"].unique()))
+            ax.set_xlabel("Barrel layers")
         ax.set_yscale("log")
-        ax.set_xlabel(f"{timing.SIZE_VARIABLES[x]} per event (median)")
         ax.set_ylabel(ylabel)
         ax.set_title(title)
         ax.grid(True, which="both", alpha=0.3)
-    fig.suptitle("Reconstruction time and throughput")
+    fig.suptitle(f"Reconstruction time and throughput against the {x}")
     fig.tight_layout()
-    if mappings:
-        fig.subplots_adjust(bottom=fig.subplotpars.bottom + AXIS_SPACING * len(mappings) / height)
-        for ax in axes[0]:
-            add_size_axes(ax, mappings)
     shared_legend(fig, axes[0])
     return fig
 
 
-def breakdowns(series, ncols=4):
+def breakdowns(series, ncols=2):
     """Time of every step of every run, one panel per series.
 
     Parameters
@@ -177,7 +89,7 @@ def breakdowns(series, ncols=4):
     n = len(series)
     ncols = min(ncols, n)
     nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(3.6 * ncols, 3.4 * nrows), squeeze=False)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5.5 * ncols, 3.2 * nrows), squeeze=False)
     for ax, (label, s) in zip(axes.flat, series.items()):
         draw.stacked_bars(ax, s, BARS, [f"{p}" for p in s["particles"]])
         ax.tick_params(axis="x", labelrotation=45, labelsize=8)
@@ -188,66 +100,51 @@ def breakdowns(series, ncols=4):
     for ax in axes[:, 0]:
         ax.set_ylabel("Median time per event [ms]")
     fig.suptitle("Time per step")
-    fig.tight_layout(rect=(0, 0, 1, 0.95))
-    shared_legend(fig, axes.flat[:n])
+    fig.tight_layout(rect=(0, 0, 1, 0.98))
+    shared_legend(fig, axes.flat[:n], max_columns=5)
     return fig
 
 
-def size_pages(table, backend):
-    """Pages of the study against the event size, one group per detector.
+def thread_pages(table, layers, particles, backend):
+    """Pages of the study of the threads, one line or panel per number of threads.
 
-    Key results, time and throughput and, except for the Hough transform (a
-    single step), time per step; one line per number of threads.
+    Time and throughput against the particles, for every detector chosen, and
+    against the layers, for one multiplicity; then, except for the Hough
+    transform (a single step), the time per step of every detector chosen.
 
     Parameters
     ----------
     table : pandas.DataFrame
         Summaries of the runs of one backend.
+    layers : list of int
+        Detectors of the pages against the particles; all if empty.
+    particles : int
+        Multiplicity of the page against the layers.
     backend : str
 
     Returns
     -------
     list of matplotlib.figure.Figure
     """
+    detectors = {n: t for n, t in table.groupby("layers") if not layers or n in layers}
     figs = []
-    for layers, t in table.groupby("layers"):
-        series = {threads_label(threads): s.sort_values("n_spacepoints").reset_index(drop=True)
-                  for threads, s in t.groupby("threads")}
-        pages = [key_results(timing.key_results(series)), time_and_throughput(series)]
-        if backend != "hough":
-            pages.append(breakdowns(series))
-        for fig in pages:
-            retitle(fig, suffix=f", {layers} layers")
-        figs += pages
+    for n, t in detectors.items():
+        figs.append(time_and_throughput(t, "particles"))
+        retitle(figs[-1], suffix=f", {n} layers")
+    figs.append(time_and_throughput(table[table["particles"] == particles], "layers"))
+    retitle(figs[-1], suffix=f", {particles} particles per event")
+    if backend != "hough":
+        for n, t in detectors.items():
+            figs.append(breakdowns({threads_label(threads): s.sort_values("particles")
+                                    for threads, s in t.groupby("threads")}))
+            retitle(figs[-1], suffix=f", {n} layers")
     return figs
 
 
-# --- against the number of layers ----------------------------------------------------------
-
-def layer_summary(summary):
-    """Table of `timing.layer_summary`.
-
-    Parameters
-    ----------
-    summary : pandas.DataFrame
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    headers = ["Layers", "Particles", "Time/event smallest\nrun, 1 thread [ms]",
-               "Time/event largest\nrun, 1 thread [ms]", "Best throughput\nlargest run [ev/s]",
-               "Threads of\nthe best", "Speed-up over\n1 thread"]
-    cells = [[f"{r['layers']:g}", f"{r['particles_min']:g}-{r['particles_max']:g}",
-              fmt(r["t_small_ms"]), fmt(r["t_large_ms"]), fmt(r["best_events_per_s"]),
-              fmt(r["best_threads"], ".0f"), fmt(r["speedup"])]
-             for _, r in summary.iterrows()]
-    return draw.table_page(headers, cells, "Timing against the number of layers: key results",
-                           col_width=1.6)
-
+# --- one line per number of layers ---------------------------------------------------------
 
 def layers_time(table, threads):
-    """Time per event against the particles and against the layers.
+    """Time per event against the particles, one line per detector.
 
     Parameters
     ----------
@@ -260,27 +157,20 @@ def layers_time(table, threads):
     matplotlib.figure.Figure
     """
     t = table[table["threads"] == threads]
-    fig, (ax_p, ax_l) = plt.subplots(1, 2, figsize=(13, 5))
-    draw.curves(ax_p, t.sort_values("layers"), x="particles", y="t_reco_ms", group="layers",
+    fig, ax = plt.subplots(figsize=(8, 5))
+    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_reco_ms", group="layers",
                 label="{} layers", err="t_reco_err_ms")
-    draw.curves(ax_l, t.sort_values("particles"), x="layers", y="t_reco_ms", group="particles",
-                label="{:g} particles", err="t_reco_err_ms")
-    ax_p.set_xscale("log")
-    ax_p.set_xlabel("Particles per event")
-    ax_p.set_title("Against the particles")
-    ax_l.set_xlabel("Barrel layers")
-    ax_l.set_xticks(sorted(t["layers"].unique()))
-    ax_l.set_title("Against the layers")
-    for ax in (ax_p, ax_l):
-        ax.set_yscale("log")
-        ax.set_ylabel("Median reconstruction time per event [ms]")
-        ax.grid(True, which="both", alpha=0.3)
-        ax.legend()
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel("Generated particles per event")
+    ax.set_ylabel("Median reconstruction time per event [ms]")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend()
     steps = ", ".join(name.lower() for c, name in timing.STEPS.items()
                       if c in t.columns and t[c].notna().any())
-    fig.suptitle(f"Time per event, {threads} thread(s): {steps}\n"
-                 "(file reading, copies, clusterization, spacepoints and output excluded; "
-                 "error: of the median)")
+    ax.set_title(f"{steps}\n(file reading, copies, clusterization, spacepoints and output "
+                 "excluded; error: of the median)")
+    fig.suptitle(f"Time per event, {threads_label(threads)}")
     fig.tight_layout()
     return fig
 
@@ -314,8 +204,38 @@ def layers_steps(table, threads, particles):
     return fig
 
 
+def best_threads_text(best):
+    """Threads that give the best throughput of one detector, for the legend.
+
+    Parameters
+    ----------
+    best : pandas.DataFrame
+        Rows of `timing.best_throughput` of one detector.
+
+    Returns
+    -------
+    str
+        One number if it is the same for all the particles, otherwise every
+        change with the particles from which it holds.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> best_threads_text(pd.DataFrame({"particles": [5, 10], "best_threads": [16, 16]}))
+    '16 threads'
+    >>> best_threads_text(pd.DataFrame({"particles": [5, 10, 50], "best_threads": [8, 16, 16]}))
+    '8 threads, 16 from 10 particles'
+    """
+    b = best.sort_values("particles")
+    first, *changes = b[b["best_threads"] != b["best_threads"].shift()].itertuples()
+    return ", ".join([threads_label(first.best_threads),
+                      *(f"{r.best_threads:g} from {r.particles:g} particles" for r in changes)])
+
+
 def layers_throughput(best):
-    """Best throughput over the threads against the layers.
+    """Best throughput over the threads against the particles, one line per detector.
+
+    The legend tells the threads that give it.
 
     Parameters
     ----------
@@ -326,23 +246,17 @@ def layers_throughput(best):
     -------
     matplotlib.figure.Figure
     """
-    b = best.sort_values("particles")
-    fig, ax = plt.subplots(figsize=(7, 5))
-    draw.curves(ax, b, x="layers", y="best_events_per_s", group="particles",
-                label="{:g} particles")
-    colours = {p: f"C{i % 10}" for i, p in enumerate(dict.fromkeys(b["particles"]))}
-    for _, r in b.iterrows():
-        ax.annotate(f"{r['best_threads']}", (r["layers"], r["best_events_per_s"]),
-                    textcoords="offset points", xytext=(4, 4), fontsize=7,
-                    color=colours[r["particles"]])
+    fig, ax = plt.subplots(figsize=(8, 5))
+    labels = {n: f"{n} layers: {best_threads_text(b)}" for n, b in best.groupby("layers")}
+    table = best.sort_values("layers").assign(group=lambda b: b["layers"].map(labels))
+    draw.curves(ax, table, x="particles", y="best_events_per_s")
+    ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("Barrel layers")
-    ax.set_ylabel("Best throughput [events/s]")
-    ax.set_xticks(sorted(b["layers"].unique()))
+    ax.set_xlabel("Generated particles per event")
+    ax.set_ylabel("Best throughput over the threads [events/s]")
     ax.grid(True, which="both", alpha=0.3)
-    ax.legend()
-    ax.set_title("Number: threads that give it")
-    fig.suptitle("Best throughput against the number of layers")
+    ax.legend(title="Threads of the best throughput")
+    fig.suptitle("Best throughput against the particles")
     fig.tight_layout()
     return fig
 
@@ -382,7 +296,7 @@ def gpu_occupancy(occupancy):
 
 
 def layer_pages(table, best, backend):
-    """Pages of the study against the number of layers.
+    """Pages of the study of the detectors, one line or bar per number of layers.
 
     Parameters
     ----------
@@ -397,7 +311,7 @@ def layer_pages(table, best, backend):
     list of matplotlib.figure.Figure
     """
     threads = int(table["threads"].min())
-    figs = [layer_summary(timing.layer_summary(table, best)), layers_time(table, threads)]
+    figs = [layers_time(table, threads)]
     # The Hough transform is a single step on the CPU: no breakdown, no GPU
     if backend != "hough":
         figs.append(layers_steps(table, threads, table["particles"].max()))

@@ -1,7 +1,6 @@
 """The look shared by all the pages of the report."""
 
 import matplotlib
-import numpy as np
 
 ## Style of every plot: page titles (suptitles) bold, panel titles plain,
 ## legends without frame
@@ -20,9 +19,6 @@ STYLE = {
     "lines.markersize": 4,
     "grid.alpha": 0.3,
 }
-
-## Title of the pages with a table (the title of their only axes)
-TABLE_TITLE = {"fontsize": 12, "fontweight": "bold", "pad": 14}
 
 ## Marker and line style of every backend, the same on all the pages
 BACKEND_STYLES = {"gpu": ("o", "-"), "traccc": ("o", "-"), "hough": ("D", "--")}
@@ -56,19 +52,6 @@ def display_name(backend):
     'Traccc'
     """
     return backend[:1].upper() + backend[1:]
-
-
-def fmt(value, spec=".3g"):
-    """Text of a number for a table, ``-`` if missing.
-
-    Examples
-    --------
-    >>> fmt(0.12345), fmt(np.nan), fmt(1234.5, ",.0f")
-    ('0.123', '-', '1,234')
-    """
-    if value is None or not np.isfinite(value):
-        return "-"
-    return format(value, spec)
 
 
 def signed(value, digits=3):
@@ -149,24 +132,14 @@ def shared_legend(fig, axes=None, max_columns=6):
 def retitle(fig, prefix="", suffix=""):
     """Add text before and after the title of a page.
 
-    The title of a page is its suptitle or, on the pages with a table, the
-    title of its only axes.
-
     Parameters
     ----------
-    fig : matplotlib.figure.Figure or None
+    fig : matplotlib.figure.Figure
+        A page with a suptitle.
     prefix : str, optional
         Written before the title, followed by ``": "``.
     suffix : str, optional
         Written after the title, as it is.
     """
-    if fig is None:
-        return
-    # Figure.get_suptitle() only exists from matplotlib 3.8
-    if fig._suptitle is not None:
-        title = fig._suptitle
-    elif fig.axes:
-        title = fig.axes[0].title
-    else:
-        return
+    title = fig._suptitle   # Figure.get_suptitle() only exists from matplotlib 3.8
     title.set_text(f"{prefix}: " * bool(prefix) + title.get_text() + suffix)
