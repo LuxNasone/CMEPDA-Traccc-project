@@ -177,7 +177,8 @@ def write_performance(path, particles, threads=2, events=12, seed=0, traccc=True
         thread = i % threads
         seeding = 0.01 * particles * (1 + 0.05 * rng.standard_normal())
         finding, fitting = 2 * seeding, 0.5 * seeding
-        duration = 1.0 + seeding + finding + fitting
+        # Reading, steps, copy and clusterization (traccc only), 0.5 ms of output
+        duration = 1.0 + seeding + finding + fitting + (0.3 if traccc else 0.0) + 0.5
         row = {"event": i, "thread": thread, "t_start_ms": clock[thread],
                "t_end_ms": clock[thread] + duration, "t_read_ms": 1.0,
                "n_spacepoints": 9 * particles + i % 3}

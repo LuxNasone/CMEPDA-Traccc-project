@@ -16,8 +16,8 @@ from tqdm import tqdm
 from layout import particles_of
 from stats import median_error
 
-## Steps from the spacepoints to the tracks, those shared with the Hough transform
-## (which starts from the spacepoints): column -> name
+## Steps from the spacepoints to the tracks (the Hough transform starts from the
+## spacepoints): column -> name
 STEPS = {
     "t_seeding_ms": "Seeding",
     "t_params_ms": "Track params",
@@ -40,7 +40,7 @@ SIZE_COLUMNS = ("n_measurements", "n_spacepoints", "n_seeds", "n_found_tracks")
 
 
 ## Measured steps of an event: the reading of the input file, then the chain (the
-## writing of the tracks is not timed): column -> name
+## output has no timer of its own, see `summarize`): column -> name
 EVENT_STEPS = {
     "t_read_ms": "File reading",
     **BREAKDOWN_STEPS,
@@ -110,11 +110,13 @@ def summarize(path):
     -------
     dict
         Run name and particles, events, median sizes, median, 16-84% band
-        and error of the median of the time of the event (``t_event``, all
-        the `EVENT_STEPS`: file reading and complete chain) and of the file
-        reading plus the steps shared by the backends (``t_reco``, the
-        `STEPS`), median of every step, throughput, threads used and their
-        busy fraction.
+        and error of the median of the time of the event without the output
+        (``t_event``, all the `EVENT_STEPS`: file reading and complete chain)
+        and with it (``t_total``, from the start to the end of the event),
+        median of every step and of the output (``t_output``, the part of
+        ``t_total`` outside the steps: the writing of the files and the
+        little untimed work between the steps), throughput, threads used and
+        their busy fraction.
 
     Raises
     ------
@@ -129,8 +131,11 @@ def summarize(path):
         "particles": particles_of(path),
         "events": len(data),
     }
-    for name, steps in (("t_event", EVENT_STEPS), ("t_reco", ("t_read_ms", *STEPS))):
-        time = data[[c for c in steps if c in data.columns]].sum(axis=1)
+    times = {"t_event": data[[c for c in EVENT_STEPS if c in data.columns]].sum(axis=1)}
+    if {"t_start_ms", "t_end_ms"}.issubset(data.columns):
+        times["t_total"] = data["t_end_ms"] - data["t_start_ms"]
+        row["t_output_ms"] = (times["t_total"] - times["t_event"]).median()
+    for name, time in times.items():
         low, high = time.quantile(0.16), time.quantile(0.84)
         row.update({f"{name}_ms": time.median(), f"{name}_lo_ms": low, f"{name}_hi_ms": high,
                     f"{name}_err_ms": float(median_error(0.5 * (high - low), len(data)))})
@@ -274,15 +279,15 @@ def ratio_map(table, best, numerator, denominator):
     -------
     pandas.DataFrame
         layers, particles, latency_gain (time per event of the denominator
-        over the one of the numerator, with the fewest threads, only for the
-        file reading and the steps shared by the backends) and
+        over the one of the numerator, with the fewest threads, for the
+        whole event: file reading, all the steps and output) and
         throughput_gain (best throughput of the numerator over the one of
         the denominator); above 1 the numerator is faster.
     """
     keys = ["layers", "particles"]
     single = fewest_threads(table)
-    t_num = single[single["backend"] == numerator].set_index(keys)["t_reco_ms"]
-    t_den = single[single["backend"] == denominator].set_index(keys)["t_reco_ms"]
+    t_num = single[single["backend"] == numerator].set_index(keys)["t_total_ms"]
+    t_den = single[single["backend"] == denominator].set_index(keys)["t_total_ms"]
     r_num = best[best["backend"] == numerator].set_index(keys)["best_events_per_s"]
     r_den = best[best["backend"] == denominator].set_index(keys)["best_events_per_s"]
     out = pd.DataFrame({"latency_gain": t_den / t_num, "throughput_gain": r_num / r_den})
