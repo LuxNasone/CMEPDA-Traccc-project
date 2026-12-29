@@ -4,14 +4,9 @@ from matplotlib import pyplot as plt
 
 from plots import primitives as draw
 
-## Resolutions drawn against the particles: column, axis label, title
-RESOLUTIONS = (("res_pt_rel", r"$\sigma(p_T)\,/\,p_T$", r"$p_T$ resolution"),
-               ("res_phi_mrad", r"$\sigma(\phi)$ [mrad]", r"$\phi$ resolution"),
-               ("res_theta_mrad", r"$\sigma(\theta)$ [mrad]", r"$\theta$ resolution"))
 
-
-def against_particles(summary, panels, figsize):
-    """Summary numbers against the particles, every backend and detector.
+def purity(summary):
+    """Mean purity of the matched tracks against the particles, every backend and detector.
 
     Colour: barrel layers; marker and line style: backend.
 
@@ -19,43 +14,23 @@ def against_particles(summary, panels, figsize):
     ----------
     summary : pandas.DataFrame
         Physics summaries of all the runs.
-    panels : sequence of (str, str, str, bool)
-        Column, label of the y axis, title and log scale of every panel.
-    figsize : (float, float)
 
     Returns
     -------
     matplotlib.figure.Figure
     """
-    fig, axes = plt.subplots(1, len(panels), figsize=figsize, squeeze=False)
+    fig, ax = plt.subplots(figsize=(8, 5))
     colours = {n: f"C{i % 10}" for i, n in enumerate(sorted(summary["layers"].unique()))}
-    for ax, (column, label, title, log) in zip(axes[0], panels):
-        draw.curves(ax, summary, x="particles", y=column, group="layers", colours=colours,
-                    style_by="backend", ms=4)
-        ax.set_xscale("log")
-        ax.set_xlabel("Particles per event")
-        ax.set_ylabel(label)
-        # Zero values (e.g. exact tracks) cannot be drawn in log scale
-        if log and (summary[column] > 0).any():
-            ax.set_yscale("log")
-        ax.set_title(title)
-        ax.grid(True, which="both", alpha=0.3)
+    draw.curves(ax, summary, x="particles", y="mean_purity", group="layers", colours=colours,
+                style_by="backend", ms=4)
+    ax.set_xscale("log")
+    ax.set_xlabel("Particles per event")
+    ax.set_ylabel("Purity")
+    ax.set_title("Mean purity of the matched tracks")
+    ax.grid(True, which="both", alpha=0.3)
     draw.colour_style_legend(fig, colours, list(dict.fromkeys(summary["backend"])), "layers")
     fig.tight_layout()
     return fig
-
-
-def resolutions(summary):
-    """Resolutions of pT, phi and theta against the particles, every backend."""
-    return against_particles(
-        summary, [(column, label, f"{title}\n(half of the 16-84% interval)", True)
-                  for column, label, title in RESOLUTIONS], (18, 5.5))
-
-
-def purity(summary):
-    """Mean purity of the matched tracks against the particles, every backend."""
-    return against_particles(
-        summary, [("mean_purity", "Purity", "Mean purity of the matched tracks", False)], (8, 5))
 
 
 def _grid(table, column):
@@ -81,7 +56,7 @@ def timing_ratios(ratios, numerator, denominator):
     if ratios.empty:
         return None
     fig, axes = plt.subplots(1, 2, figsize=(15, 0.6 * ratios["layers"].nunique() + 3.5))
-    titles = {"latency_gain": "Time of the shared steps, fewest threads",
+    titles = {"latency_gain": "Time of reading and shared steps, fewest threads",
               "throughput_gain": "Best throughput"}
     for ax, (column, title) in zip(axes, titles.items()):
         draw.heatmap(ax, _grid(ratios, column), log=True, cmap="RdBu", min_limit=0.05,

@@ -11,8 +11,8 @@ from plots.style import retitle, shared_legend
 STEP_COLOURS = {step: f"C{i}" for i, step in enumerate(timing.BREAKDOWN_STEPS)}
 
 ## Bars of the time per step: file reading, then the steps of the chain
-BARS = {"t_read_ms": {"label": "File reading", "color": "lightgrey", "hatch": "//",
-                      "edgecolor": "grey"},
+BARS = {"t_read_ms": {"label": timing.EVENT_STEPS["t_read_ms"], "color": "lightgrey",
+                      "hatch": "//", "edgecolor": "grey"},
         **{step: {"label": name, "color": STEP_COLOURS[step]}
            for step, name in timing.BREAKDOWN_STEPS.items()}}
 
@@ -45,11 +45,11 @@ def time_and_throughput(table, x):
     matplotlib.figure.Figure
     """
     table = table.sort_values("threads").assign(group=lambda t: t["threads"].map(threads_label))
-    panels = [("t_chain_ms", "Time per event [ms]",
-               "Time per event (file reading excluded)")]
+    panels = [("t_event_ms", "Time per event [ms]",
+               "Time per event (file reading included)")]
     if "events_per_s" in table and table["events_per_s"].notna().any():
         panels.append(("events_per_s", "Throughput [events/s]",
-                       "Throughput (file reading included)"))
+                       "Throughput (file reading and output included)"))
     fig, axes = plt.subplots(1, len(panels), figsize=(13 if len(panels) == 2 else 7, 5),
                              squeeze=False)
     # The same colour for a number of threads on both panels, even if it misses on one
@@ -156,8 +156,8 @@ def layers_time(table, threads):
     """
     t = table[table["threads"] == threads]
     fig, ax = plt.subplots(figsize=(8, 5))
-    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_chain_ms", group="layers",
-                label="{} layers", err="t_chain_err_ms")
+    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_event_ms", group="layers",
+                label="{} layers", err="t_event_err_ms")
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("Particles per event")
@@ -165,7 +165,7 @@ def layers_time(table, threads):
     ax.grid(True, which="both", alpha=0.3)
     ax.legend()
     ax.set_title(f"Median time per event, {threads_label(threads)}\n"
-                 "(file reading and output excluded)")
+                 "(file reading included, output excluded)")
     fig.tight_layout()
     return fig
 

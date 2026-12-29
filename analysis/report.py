@@ -16,7 +16,7 @@ backend of ``[report] backends``:
     (detectors of ``[timing] thread_layers``) and against the layers, time
     per step, then the comparison of the detectors;
 ``comparison``
-    resolutions and purity of every backend together, maps of the ratios of
+    purity of every backend together, maps of the ratios of
     their timing and of the differences of their physics on layers x
     particles.
 
@@ -378,7 +378,7 @@ def build_timing(config, data, backend):
 def build_comparison(config, data):
     """Figures and tables of the section that compares the backends.
 
-    Resolutions and purity of every backend together, then for the first
+    Purity of every backend together, then for the first
     backend against each of the others the maps of the timing ratios and of
     the physics differences.
     """
@@ -388,7 +388,7 @@ def build_comparison(config, data):
     best = timing.best_throughput(table) if not table.empty else None
     figs, tables = [], {}
     if not summary.empty:
-        figs += [comparison_pages.resolutions(summary), comparison_pages.purity(summary)]
+        figs.append(comparison_pages.purity(summary))
     for other in others:
         if best is not None:
             ratios = timing.ratio_map(table, best, first, other)

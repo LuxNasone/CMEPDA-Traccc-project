@@ -26,20 +26,20 @@ def test_thread_usage():
 
 
 def test_summarize(tmp_path):
-    """Medians, throughput and threads; copies in t_chain but not in t_reco, reading in none."""
+    """Medians, throughput and threads; reading in t_event and t_reco, copies only in t_event."""
     path = write_performance(tmp_path / "run_100" / "logs" / "gpu_performance.csv", 100,
                              threads=2, events=12)
     row = timing.summarize(path)
     data = timing.drop_warmup(pd.read_csv(path))
-    t_reco = data[["t_seeding_ms", "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
+    t_reco = data[["t_read_ms", "t_seeding_ms", "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
     assert row["run"] == "run_100" and row["particles"] == 100 and row["events"] == 10
     assert row["t_reco_ms"] == pytest.approx(t_reco.median())
     assert row["t_reco_lo_ms"] <= row["t_reco_ms"] <= row["t_reco_hi_ms"]
     assert row["t_reco_err_ms"] == pytest.approx(
         1.2533 * 0.5 * (row["t_reco_hi_ms"] - row["t_reco_lo_ms"]) / np.sqrt(10))
-    chain = data[[c for c in timing.BREAKDOWN_STEPS if c in data]].sum(axis=1)
-    assert row["t_chain_ms"] == pytest.approx(chain.median())
-    assert row["t_chain_ms"] > row["t_reco_ms"]
+    # Clusterization (0.2 ms) and copy (0.1 ms) only in the time of the event
+    assert row["t_read_ms"] == 1.0
+    assert row["t_event_ms"] == pytest.approx(row["t_reco_ms"] + 0.3)
     span = data["t_end_ms"].max() - data["t_start_ms"].min()
     assert row["events_per_s"] == pytest.approx(1000 * 10 / span)
     assert row["threads_used"] == 2 and 0 < row["thread_usage"] <= 1
@@ -51,8 +51,8 @@ def test_summarize_hough(tmp_path):
     path = write_performance(tmp_path / "run_10" / "logs" / "hough_performance.csv", 10,
                              traccc=False)
     row = timing.summarize(path)
-    assert "n_seeds" not in row and row["t_reco_ms"] == pytest.approx(row["t_hough_ms"])
-    assert row["t_chain_ms"] == row["t_reco_ms"]
+    assert "n_seeds" not in row and row["t_reco_ms"] == pytest.approx(row["t_hough_ms"] + 1)
+    assert row["t_event_ms"] == row["t_reco_ms"]
 
 
 def test_summarize_only_warmup_is_an_error(tmp_path):
@@ -90,8 +90,8 @@ def summaries():
                                  "threads": threads, "threads_used": threads,
                                  "t_reco_ms": scale * (5.0 + layers + 0.1 * particles) * threads,
                                  "events_per_s": rate / scale})
-    # The complete chain takes twice the time of the shared steps
-    return pd.DataFrame(rows).assign(t_chain_ms=lambda t: 2 * t["t_reco_ms"])
+    # The whole event takes twice the time of the shared steps
+    return pd.DataFrame(rows).assign(t_event_ms=lambda t: 2 * t["t_reco_ms"])
 
 
 def test_best_throughput():

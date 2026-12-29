@@ -39,6 +39,14 @@ BREAKDOWN_STEPS = {
 SIZE_COLUMNS = ("n_measurements", "n_spacepoints", "n_seeds", "n_found_tracks")
 
 
+## Measured steps of an event: the reading of the input file, then the chain (the
+## writing of the tracks is not timed): column -> name
+EVENT_STEPS = {
+    "t_read_ms": "File reading",
+    **BREAKDOWN_STEPS,
+}
+
+
 # --- performance files ---------------------------------------------------------------------
 
 def drop_warmup(data):
@@ -102,10 +110,11 @@ def summarize(path):
     -------
     dict
         Run name and particles, events, median sizes, median, 16-84% band
-        and error of the median of the time of the complete chain
-        (``t_chain``, all the `BREAKDOWN_STEPS`) and of the steps shared by
-        the backends (``t_reco``, the `STEPS`), median of every step,
-        throughput, threads used and their busy fraction.
+        and error of the median of the time of the event (``t_event``, all
+        the `EVENT_STEPS`: file reading and complete chain) and of the file
+        reading plus the steps shared by the backends (``t_reco``, the
+        `STEPS`), median of every step, throughput, threads used and their
+        busy fraction.
 
     Raises
     ------
@@ -119,14 +128,13 @@ def summarize(path):
         "run": f"run_{particles_of(path)}",
         "particles": particles_of(path),
         "events": len(data),
-        "t_read_ms": data["t_read_ms"].median() if "t_read_ms" in data else np.nan,
     }
-    for name, steps in (("t_chain", BREAKDOWN_STEPS), ("t_reco", STEPS)):
+    for name, steps in (("t_event", EVENT_STEPS), ("t_reco", ("t_read_ms", *STEPS))):
         time = data[[c for c in steps if c in data.columns]].sum(axis=1)
         low, high = time.quantile(0.16), time.quantile(0.84)
         row.update({f"{name}_ms": time.median(), f"{name}_lo_ms": low, f"{name}_hi_ms": high,
                     f"{name}_err_ms": float(median_error(0.5 * (high - low), len(data)))})
-    for column in [*SIZE_COLUMNS, *BREAKDOWN_STEPS]:
+    for column in [*SIZE_COLUMNS, *EVENT_STEPS]:
         if column in data.columns:
             row[column] = data[column].median()
     if {"t_start_ms", "t_end_ms"}.issubset(data.columns):
@@ -243,7 +251,7 @@ def gpu_occupancy(table, layers=None):
     t = table[table["layers"] == layers].sort_values(["particles", "threads_used"]).copy()
     t["in_flight"] = t["particles"] * t["threads_used"]
     t["particles_per_s"] = t["events_per_s"] * t["particles"]
-    t["time_ratio"] = t["t_chain_ms"] / t.groupby("particles")["t_chain_ms"].transform("first")
+    t["time_ratio"] = t["t_event_ms"] / t.groupby("particles")["t_event_ms"].transform("first")
     return t[["layers", "particles", "threads_used", "in_flight", "particles_per_s",
               "time_ratio"]].reset_index(drop=True)
 
@@ -267,7 +275,7 @@ def ratio_map(table, best, numerator, denominator):
     pandas.DataFrame
         layers, particles, latency_gain (time per event of the denominator
         over the one of the numerator, with the fewest threads, only for the
-        steps shared by the backends) and
+        file reading and the steps shared by the backends) and
         throughput_gain (best throughput of the numerator over the one of
         the denominator); above 1 the numerator is faster.
     """

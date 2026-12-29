@@ -130,7 +130,7 @@ def test_zoomed_limits():
 
 def timing_table(backend):
     """Runs of one backend, with the columns of the timing pages."""
-    table = summaries().assign(t_chain_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
+    table = summaries().assign(t_event_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
     return table[table["backend"] == backend]
 
 
@@ -138,8 +138,8 @@ def test_timing_thread_pages():
     """Against the particles and the layers, one line per threads; no steps for the Hough."""
     figs = timing_pages.thread_pages(timing_table("traccc"), [6], 100, "traccc")
     assert [titles(f) for f in figs] == [
-        [f"Time per event (file reading excluded)\n{which}",
-         f"Throughput (file reading included)\n{which}"]
+        [f"Time per event (file reading included)\n{which}",
+         f"Throughput (file reading and output included)\n{which}"]
         for which in ("6 layers", "100 particles per event")] + [
             ["Time per step, 1 thread\n6 layers", "Time per step, 8 threads\n6 layers"]]
     for fig, x in zip(figs, ([10, 100], [4, 6])):
@@ -148,6 +148,12 @@ def test_timing_thread_pages():
         assert [t.get_text() for t in fig.legends[0].get_texts()] == ["1 thread", "8 threads"]
     assert len(timing_pages.thread_pages(timing_table("hough"), [6], 100, "hough")) == 2
     assert len(timing_pages.thread_pages(timing_table("hough"), [], 100, "hough")) == 3
+
+
+def test_breakdowns_show_reading():
+    fig = timing_pages.breakdowns({"1 thread": timing_table("traccc").head(2)})
+    labels = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert {"File reading", "Seeding"} == set(labels)
 
 
 def test_breakdowns_two_panels_per_row():
@@ -181,11 +187,10 @@ def test_best_threads_text():
 
 def test_comparison_pages():
     summary = physics_summary()
-    fig = comparison.resolutions(summary)
-    assert len(fig.axes) == 3
+    fig = comparison.purity(summary)
+    assert len(fig.axes) == 1
     assert [t.get_text() for t in fig.legends[0].get_texts()] == ["4 layers", "6 layers",
                                                                   "traccc", "hough"]
-    assert len(comparison.purity(summary).axes) == 1
     diff = physics.backend_differences(summary, "traccc", "hough")
     assert len(comparison.physics_differences(diff, "traccc", "hough").axes) == 8   # + bars
     table = summaries()

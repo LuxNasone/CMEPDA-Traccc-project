@@ -14,6 +14,10 @@ from plots.style import finish_legend, legend_text, retitle, shared_legend
 RATES = (("efficiency", "Efficiency"), ("fake_rate", "Fake rate"),
          ("duplicate_rate", "Duplicate rate"))
 
+## Smallest range of the efficiency axis: with a narrower one the statistical
+## fluctuations (about 0.1% per bin) fill the plot
+MIN_EFFICIENCY_SPAN = 0.05
+
 ## Residuals: column, axis label, title
 RESIDUALS = (("rel_pt", r"$(p_T^{\mathrm{reco}} - p_T^{\mathrm{true}})\,/\,p_T^{\mathrm{true}}$",
               r"Relative $p_T$ residuals"),
@@ -101,7 +105,7 @@ def efficiency(curves_pt, curves_eta, colours):
     for ax, table, xlabel, name in ((axes[0], curves_pt, r"$p_T$ [GeV]", r"$p_T$"),
                                     (axes[1], curves_eta, r"$\eta$", r"$\eta$")):
         draw.curves(ax, table, colours=colours, ms=3)
-        ax.set_ylim(*zoomed_limits(table["y"].min(), table["y"].max()))
+        ax.set_ylim(*zoomed_limits(table["y"].min(), table["y"].max(), MIN_EFFICIENCY_SPAN))
         ax.set_xlabel(xlabel)
         ax.set_ylabel("Efficiency")
         ax.set_title(f"Efficiency against {name} (reconstructable particles)")
