@@ -34,7 +34,6 @@ def test_histograms_long_shape():
 def test_edges():
     edges = physics.span_edges([1.0, 10.0, np.nan], 4)
     assert len(edges) == 5 and edges[0] == 1.0 and edges[-1] == pytest.approx(10.0)
-    assert physics.span_edges([1.0, 10.0], 2, log=True)[1] == pytest.approx(np.sqrt(10.0))
 
 
 def test_efficiency_curve():
@@ -48,7 +47,7 @@ def test_efficiency_curve():
 
 def test_efficiency_curves_share_the_bins():
     runs = {"a": fake_result(seed=1), "b": fake_result(seed=2)}
-    curves = physics.efficiency_curves(runs, "pt", 12, log=True)
+    curves = physics.efficiency_curves(runs, "pt", 12)
     assert set(curves["group"]) == {"a", "b"}
     a, b = (curves[curves["group"] == g]["x"].tolist() for g in "ab")
     assert a == b and len(a) == 12

@@ -55,15 +55,13 @@ def histograms(samples, edges, density=False):
             else pd.DataFrame(columns=["group", "lo", "hi", "value"]))
 
 
-def span_edges(values, bins, log=False):
-    """Bin edges that span a set of values.
+def span_edges(values, bins):
+    """Equal bins that span a set of values.
 
     Parameters
     ----------
     values : array_like
     bins : int
-    log : bool, optional
-        Logarithmic bins.
 
     Returns
     -------
@@ -71,8 +69,6 @@ def span_edges(values, bins, log=False):
     """
     values = pd.Series(values, dtype=float).dropna()
     low, high = values.min(), values.max()
-    if log:
-        return np.geomspace(low, high * (1 + 1e-9), bins + 1)
     return np.linspace(low, high + 1e-9 * abs(high), bins + 1)
 
 
@@ -107,7 +103,7 @@ def efficiency_curve(particles, column, edges):
                          "y_hi": hi})
 
 
-def efficiency_curves(runs, column, bins, log=False):
+def efficiency_curves(runs, column, bins):
     """Efficiency against a particle variable, one curve per run.
 
     Parameters
@@ -116,8 +112,6 @@ def efficiency_curves(runs, column, bins, log=False):
         Label -> result of `matching.analyse`.
     column : str
     bins : int
-    log : bool, optional
-        Logarithmic bins.
 
     Returns
     -------
@@ -125,7 +119,7 @@ def efficiency_curves(runs, column, bins, log=False):
         A curve; the bins span the values of all the runs.
     """
     particles = _tables(runs, "particles")
-    edges = span_edges(pd.concat([p[column] for p in particles.values()]), bins, log)
+    edges = span_edges(pd.concat([p[column] for p in particles.values()]), bins)
     return pd.concat([efficiency_curve(p, column, edges).assign(group=label)
                       for label, p in particles.items()], ignore_index=True)
 
@@ -198,7 +192,7 @@ def binned_width(t, column, by, edges):
 
 
 def resolution_curves(runs, column, scale=1.0):
-    """Resolution of a parameter against the true pT (8 logarithmic bins), every run.
+    """Resolution of a parameter against the true pT (8 equal bins), every run.
 
     Parameters
     ----------
@@ -218,7 +212,7 @@ def resolution_curves(runs, column, scale=1.0):
     values = pd.concat([t["pt_hit"] for t in residuals.values()]).dropna()
     if values.empty:
         return pd.DataFrame(columns=["group", "x", "y", "y_err"])
-    edges = np.geomspace(values.min(), values.max() * 1.0001, 9)
+    edges = span_edges(values, 8)
     parts = [binned_width(t, column, "pt_hit", edges).assign(group=label)
              for label, t in residuals.items()]
     out = pd.concat(parts, ignore_index=True)
@@ -267,7 +261,7 @@ def distributions(runs):
         (column -> histogram and statistics, or ``None``);
         ``resolution_pt`` (residual column -> curve); ``chi2`` (or ``None``).
     """
-    return {"efficiency_pt": efficiency_curves(runs, "pt", 12, log=True),
+    return {"efficiency_pt": efficiency_curves(runs, "pt", 12),
             "efficiency_eta": efficiency_curves(runs, "eta", 10),
             "residuals": {column: residual_histograms(runs, column) for column in RESIDUALS},
             "resolution_pt": {"rel_pt": resolution_curves(runs, "rel_pt"),

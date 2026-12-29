@@ -117,7 +117,7 @@ def heatmap(ax, grid, text, log=False, cmap="RdBu_r", min_limit=1e-3, colorbar="
     for i in range(grid.shape[0]):
         for j in range(grid.shape[1]):
             if np.isfinite(values[i, j]):
-                ax.text(j, i, text(values[i, j]), ha="center", va="center", fontsize=8)
+                ax.text(j, i, text(values[i, j]), ha="center", va="center", fontsize=13)
     ax.set_xticks(range(grid.shape[1]), [f"{p:g}" for p in grid.columns])
     ax.set_yticks(range(grid.shape[0]), [f"{n}" for n in grid.index])
     ax.set_xlabel("Particles per event")
@@ -151,8 +151,8 @@ def stacked_bars(ax, table, components, labels):
 def colour_style_legend(fig, colours, backends, colour_label):
     """Legend below the panels: colour = a variable, line style and marker = backend.
 
-    One entry per colour and one per backend, instead of one per line.
-    Call ``fig.tight_layout(rect=(0, 0.09, 1, 1))`` after it.
+    One entry per colour and one per backend, instead of one per line. The
+    legend is outside the figure, as in `plots.style.shared_legend`.
 
     Parameters
     ----------
@@ -167,5 +167,5 @@ def colour_style_legend(fig, colours, backends, colour_label):
                  for v, c in colours.items()]
     by_style = [Line2D([], [], color="k", marker=backend_style(b)[0], ls=backend_style(b)[1],
                        ms=4, label=b) for b in backends]
-    fig.legend(handles=by_colour + by_style, loc="lower center", bbox_to_anchor=(0.5, 0.025),
+    fig.legend(handles=by_colour + by_style, loc="upper center", bbox_to_anchor=(0.5, 0.0),
                ncol=len(by_colour) + len(by_style), handlelength=3, frameon=False)

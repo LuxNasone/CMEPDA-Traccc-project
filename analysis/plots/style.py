@@ -2,18 +2,15 @@
 
 import matplotlib
 
-## Style of every plot: page titles (suptitles) bold, panel titles plain,
-## legends without frame
+## Style of every plot: large text, legends without frame
 STYLE = {
-    "font.size": 9,
-    "figure.titlesize": 12,
-    "figure.titleweight": "bold",
-    "axes.titlesize": 10,
-    "axes.titleweight": "normal",
-    "axes.labelsize": 9,
-    "xtick.labelsize": 8,
-    "ytick.labelsize": 8,
-    "legend.fontsize": 7,
+    "font.size": 14,
+    "axes.titlesize": 15,
+    "axes.labelsize": 15,
+    "xtick.labelsize": 13,
+    "ytick.labelsize": 13,
+    "legend.fontsize": 13,
+    "legend.title_fontsize": 13,
     "legend.frameon": False,
     "legend.handlelength": 2.5,
     "lines.markersize": 4,
@@ -130,16 +127,18 @@ def shared_legend(fig, axes=None, max_columns=6):
 
 
 def retitle(fig, prefix="", suffix=""):
-    """Add text before and after the title of a page.
+    """Add text before and after the title of every panel of a page.
 
     Parameters
     ----------
     fig : matplotlib.figure.Figure
-        A page with a suptitle.
+        A page; its axes without a title (the colour bars) are left as they are.
     prefix : str, optional
-        Written before the title, followed by ``": "``.
+        Written before the titles, followed by ``": "``.
     suffix : str, optional
-        Written after the title, as it is.
+        Written after the titles, as it is.
     """
-    title = fig._suptitle   # Figure.get_suptitle() only exists from matplotlib 3.8
-    title.set_text(f"{prefix}: " * bool(prefix) + title.get_text() + suffix)
+    for ax in fig.axes:
+        if ax.get_title():
+            ax.set_title(f"{prefix}: " * bool(prefix) + ax.get_title() + suffix)
+    fig.tight_layout()

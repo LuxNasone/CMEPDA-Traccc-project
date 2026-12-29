@@ -16,15 +16,16 @@ RATES = (("efficiency", "Efficiency"), ("fake_rate", "Fake rate"),
 
 ## Residuals: column, axis label, title
 RESIDUALS = (("rel_pt", r"$(p_T^{\mathrm{reco}} - p_T^{\mathrm{true}})\,/\,p_T^{\mathrm{true}}$",
-              r"Relative $p_T$ resolution"),
+              r"Relative $p_T$ residuals"),
              ("res_phi", r"$\phi_{\mathrm{reco}} - \phi_{\mathrm{true}}$ [rad]",
-              r"$\phi$ resolution"),
+              r"$\phi$ residuals"),
              ("res_theta", r"$\theta_{\mathrm{reco}} - \theta_{\mathrm{true}}$ [rad]",
-              r"$\theta$ resolution"))
+              r"$\theta$ residuals"))
 
-## Resolutions against the pT: column, axis label
-RESOLUTIONS = (("rel_pt", r"Relative $p_T$ resolution"),
-               ("res_phi", r"$\phi$ resolution [mrad]"))
+## Resolutions against the pT: column, axis label, title
+RESOLUTIONS = (("rel_pt", r"Relative $p_T$ resolution", r"Relative $p_T$ resolution"),
+               ("res_phi", r"$\phi$ resolution [mrad]", r"$\phi$ resolution"))
+
 
 def rates(summary):
     """Efficiency, fake and duplicate rates against the particles, one line per detector.
@@ -47,7 +48,6 @@ def rates(summary):
         ax.set_ylabel(label)
         ax.set_title(label)
         ax.grid(True, which="both", alpha=0.3)
-    fig.suptitle("Tracking rates against the particles")
     fig.tight_layout()
     shared_legend(fig)
     return fig
@@ -104,10 +104,8 @@ def efficiency(curves_pt, curves_eta, colours):
         ax.set_ylim(*zoomed_limits(table["y"].min(), table["y"].max()))
         ax.set_xlabel(xlabel)
         ax.set_ylabel("Efficiency")
-        ax.set_title(f"Efficiency against {name}")
+        ax.set_title(f"Efficiency against {name} (reconstructable particles)")
         ax.grid(True, which="both", alpha=0.3)
-    axes[0].set_xscale("log")
-    fig.suptitle("Efficiency of the reconstructable particles")
     fig.tight_layout()
     shared_legend(fig)
     return fig
@@ -142,12 +140,12 @@ def residuals(distributions, colours):
                   for _, r in st.iterrows()}
         draw.histograms(ax, hist, labels, colours)
         ax.axvline(0, color="grey", lw=0.8, ls="--", label="zero residual")
+        ax.locator_params(axis="x", nbins=4)   # the labels in rad are long
         ax.set_xlabel(xlabel)
-        ax.set_ylabel("normalized tracks")
-        ax.set_title(title)
+        ax.set_ylabel("Normalized tracks")
+        ax.set_title(f"{title} (matched tracks)")
         # Below the axes: in a narrow panel the legend would hide the peak
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
-    fig.suptitle("Residuals of the fitted parameters (matched tracks)")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
     fig.tight_layout()
     return fig
 
@@ -167,18 +165,17 @@ def resolution(curves, colours):
     matplotlib.figure.Figure or None
         ``None`` if no bin has enough tracks.
     """
-    if all(curves[column].empty for column, _ in RESOLUTIONS):
+    if all(curves[column].empty for column, _, _ in RESOLUTIONS):
         return None
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
-    for ax, (column, ylabel) in zip(axes, RESOLUTIONS):
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+    for ax, (column, ylabel, title) in zip(axes, RESOLUTIONS):
         draw.curves(ax, curves[column], colours=colours, ms=3)
         ax.set_ylabel(ylabel)
         ax.set_xlabel(r"True $p_T$ at the first measurement [GeV]")
-        ax.set_xscale("log")
+        ax.set_title(f"{title}\n"
+                     r"(half of the 16-84% interval, $\geq$50 tracks per bin)")
         ax.set_yscale("log")
         ax.grid(True, which="both", alpha=0.3)
-    fig.suptitle("Resolution against true $p_T$ at the first measurement (half of the 16-84% "
-                 "interval, bins with $\\geq$50 tracks)")
     fig.tight_layout()
     shared_legend(fig)
     return fig
@@ -207,9 +204,8 @@ def fit_quality(chi2, colours):
               for _, r in st.iterrows()}
     draw.histograms(ax, hist, labels, colours)
     ax.set_xlabel(r"$\chi^2$ / ndf")
-    ax.set_ylabel("normalized tracks")
+    ax.set_ylabel("Normalized tracks")
     ax.set_title(r"$\chi^2$ / ndf (mean 1 for a correct fit)")
-    fig.suptitle("Quality of the fit")
     finish_legend(ax)
     fig.tight_layout()
     return fig
@@ -238,5 +234,4 @@ def detail_pages(dist, particles):
     figs = [f for f in figs if f is not None]
     for fig in figs:
         retitle(fig, suffix=f"\n{particles} particles per event")
-        fig.tight_layout()
     return figs

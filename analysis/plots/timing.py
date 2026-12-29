@@ -45,12 +45,12 @@ def time_and_throughput(table, x):
     matplotlib.figure.Figure
     """
     table = table.sort_values("threads").assign(group=lambda t: t["threads"].map(threads_label))
-    panels = [("t_reco_ms", "Reconstruction time per event [ms]",
-               "Time per event, file reading excluded")]
+    panels = [("t_reco_ms", "Time per event [ms]",
+               "Time per event (file reading excluded)")]
     if "events_per_s" in table and table["events_per_s"].notna().any():
         panels.append(("events_per_s", "Throughput [events/s]",
-                       "Events per second, file reading included"))
-    fig, axes = plt.subplots(1, len(panels), figsize=(12 if len(panels) == 2 else 7, 4.8),
+                       "Throughput (file reading included)"))
+    fig, axes = plt.subplots(1, len(panels), figsize=(13 if len(panels) == 2 else 7, 5),
                              squeeze=False)
     # The same colour for a number of threads on both panels, even if it misses on one
     colours = {label: f"C{i % 10}" for i, label in enumerate(dict.fromkeys(table["group"]))}
@@ -58,7 +58,7 @@ def time_and_throughput(table, x):
         draw.curves(ax, table.dropna(subset=[y]), x=x, y=y, colours=colours)
         if x == "particles":
             ax.set_xscale("log")
-            ax.set_xlabel("Generated particles per event")
+            ax.set_xlabel("Particles per event")
         else:
             ax.set_xticks(sorted(table["layers"].unique()))
             ax.set_xlabel("Barrel layers")
@@ -66,7 +66,6 @@ def time_and_throughput(table, x):
         ax.set_ylabel(ylabel)
         ax.set_title(title)
         ax.grid(True, which="both", alpha=0.3)
-    fig.suptitle(f"Reconstruction time and throughput against the {x}")
     fig.tight_layout()
     shared_legend(fig, axes[0])
     return fig
@@ -89,18 +88,17 @@ def breakdowns(series, ncols=2):
     n = len(series)
     ncols = min(ncols, n)
     nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(5.5 * ncols, 3.2 * nrows), squeeze=False)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(6.5 * ncols, 4.2 * nrows), squeeze=False)
     for ax, (label, s) in zip(axes.flat, series.items()):
         draw.stacked_bars(ax, s, BARS, [f"{p}" for p in s["particles"]])
-        ax.tick_params(axis="x", labelrotation=45, labelsize=8)
+        ax.tick_params(axis="x", labelrotation=45)
         ax.set_xlabel("Particles per event")
-        ax.set_title(label)
+        ax.set_title(f"Time per step, {label}")
     for ax in axes.flat[n:]:
         ax.set_visible(False)
     for ax in axes[:, 0]:
-        ax.set_ylabel("Median time per event [ms]")
-    fig.suptitle("Time per step")
-    fig.tight_layout(rect=(0, 0, 1, 0.98))
+        ax.set_ylabel("Time per event [ms]")
+    fig.tight_layout()
     shared_legend(fig, axes.flat[:n], max_columns=5)
     return fig
 
@@ -130,14 +128,14 @@ def thread_pages(table, layers, particles, backend):
     figs = []
     for n, t in detectors.items():
         figs.append(time_and_throughput(t, "particles"))
-        retitle(figs[-1], suffix=f", {n} layers")
+        retitle(figs[-1], suffix=f"\n{n} layers")
     figs.append(time_and_throughput(table[table["particles"] == particles], "layers"))
-    retitle(figs[-1], suffix=f", {particles} particles per event")
+    retitle(figs[-1], suffix=f"\n{particles} particles per event")
     if backend != "hough":
         for n, t in detectors.items():
             figs.append(breakdowns({threads_label(threads): s.sort_values("particles")
                                     for threads, s in t.groupby("threads")}))
-            retitle(figs[-1], suffix=f", {n} layers")
+            retitle(figs[-1], suffix=f"\n{n} layers")
     return figs
 
 
@@ -162,15 +160,14 @@ def layers_time(table, threads):
                 label="{} layers", err="t_reco_err_ms")
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("Generated particles per event")
-    ax.set_ylabel("Median reconstruction time per event [ms]")
+    ax.set_xlabel("Particles per event")
+    ax.set_ylabel("Time per event [ms]")
     ax.grid(True, which="both", alpha=0.3)
     ax.legend()
     steps = ", ".join(name.lower() for c, name in timing.STEPS.items()
                       if c in t.columns and t[c].notna().any())
-    ax.set_title(f"{steps}\n(file reading, copies, clusterization, spacepoints and output "
-                 "excluded; error: of the median)")
-    fig.suptitle(f"Time per event, {threads_label(threads)}")
+    ax.set_title(f"Median time per event, {threads_label(threads)}\n{steps}\n"
+                 "(file reading, copies, clusterization,\nspacepoints and output excluded)")
     fig.tight_layout()
     return fig
 
@@ -196,11 +193,10 @@ def layers_steps(table, threads, particles):
     fig, ax = plt.subplots(figsize=(8, 5))
     draw.stacked_bars(ax, t, BARS, [f"{n}" for n in t["layers"]])
     ax.set_xlabel("Barrel layers")
-    ax.set_ylabel("Median time per event [ms]")
-    ax.legend(ncol=2)
-    fig.suptitle(f"Time per step against the layers, {particles:g} particles, "
-                 f"{threads} thread(s)")
+    ax.set_ylabel("Time per event [ms]")
+    ax.set_title(f"Time per step, {threads_label(threads)}\n{particles:g} particles per event")
     fig.tight_layout()
+    shared_legend(fig, max_columns=3)
     return fig
 
 
@@ -252,17 +248,20 @@ def layers_throughput(best):
     draw.curves(ax, table, x="particles", y="best_events_per_s")
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("Generated particles per event")
-    ax.set_ylabel("Best throughput over the threads [events/s]")
+    ax.set_xlabel("Particles per event")
+    ax.set_ylabel("Throughput [events/s]")
     ax.grid(True, which="both", alpha=0.3)
     ax.legend(title="Threads of the best throughput")
-    fig.suptitle("Best throughput against the particles")
+    ax.set_title("Best throughput over the threads")
     fig.tight_layout()
     return fig
 
 
 def gpu_occupancy(occupancy):
-    """Particle throughput and time per event against the particles on the GPU at once.
+    """Particle throughput and time per event against the occupancy of the GPU.
+
+    The occupancy is the number of particles on the GPU at once: particles
+    per event x active threads. One point per number of threads.
 
     Parameters
     ----------
@@ -279,19 +278,16 @@ def gpu_occupancy(occupancy):
     fig, (ax_r, ax_l) = plt.subplots(1, 2, figsize=(13, 5))
     for ax, y in ((ax_r, "particles_per_s"), (ax_l, "time_ratio")):
         draw.curves(ax, occupancy, x="in_flight", y=y, group="particles",
-                    label="{:g} particles/event")
+                    label="{:g} particles per event")
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xlabel("Particles on the GPU at once (particles/event x active threads)")
+        ax.set_xlabel("Occupancy")
         ax.grid(True, which="both", alpha=0.3)
+        ax.set_title(f"GPU occupancy, {occupancy['layers'].iloc[0]} layers")
     ax_r.set_ylabel("Throughput [particles/s]")
-    ax_r.set_title("The throughput follows the product until the GPU is full")
     ax_l.set_ylabel("Time per event / time with 1 thread")
-    ax_l.set_title("Beyond saturation the events are serialized")
-    fig.suptitle(f"GPU occupancy, {occupancy['layers'].iloc[0]} barrel layers "
-                 "(one point per number of threads)")
     fig.tight_layout()
-    shared_legend(fig)
+    shared_legend(fig, max_columns=3)
     return fig
 
 

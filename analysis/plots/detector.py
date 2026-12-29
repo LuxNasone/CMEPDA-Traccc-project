@@ -54,8 +54,8 @@ def event(hits, pt, radii, view):
         ax.scatter(x, y, color=colour, s=8, zorder=3)
     _axes(ax, view)
     ax.set_title(f"Event {int(hits['event'].iloc[0])}: {hits['particle_id'].nunique()} "
-                 f"particles, {len(hits)} hits ({VIEWS[view]} view)")
-    bar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, label="pT [GeV]")
+                 f"particles, {len(hits)} hits\n({VIEWS[view]} view)")
+    bar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, label=r"$p_T$ [GeV]")
     bar.ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%g"))
     bar.ax.yaxis.set_minor_formatter(ticker.FormatStrFormatter("%g"))
     fig.tight_layout()
@@ -81,7 +81,7 @@ def hit_density(hits, view, n_events):
     _, _, _, image = ax.hist2d(*_coordinates(hits, view), bins=400, norm=colors.LogNorm(),
                                cmap="magma", rasterized=True)  # an image, not 160000 paths
     _axes(ax, view)
-    ax.set_title(f"Hits of {n_events} events ({VIEWS[view]} view)")
-    fig.colorbar(image, ax=ax, label="hits per bin")
+    ax.set_title(f"Hits of {n_events} events\n({VIEWS[view]} view)")
+    fig.colorbar(image, ax=ax, label="Hits per bin")
     fig.tight_layout()
     return fig

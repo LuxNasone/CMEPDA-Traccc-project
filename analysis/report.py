@@ -5,17 +5,17 @@ The only program of the analysis. The configuration file
 sections are drawn; they come in this order, the middle two once for every
 backend of ``[report] backends``:
 
-``detector`` -> *Simulation*
+``detector``
     one simulated event and the hit density of the detectors of
     ``[detector] layers``;
-``reconstruction`` -> *<Backend>: reconstruction performance*
+``reconstruction``
     rates against the particles, distributions of the reference
     multiplicity (efficiency, residuals, resolutions, chi2);
-``timing`` -> *<Backend>: timing performance*
+``timing``
     time and throughput for every number of threads, against the particles
     (detectors of ``[timing] thread_layers``) and against the layers, time
     per step, then the comparison of the detectors;
-``comparison`` -> *<Backend> and <Backend> comparison*
+``comparison``
     resolutions and purity of every backend together, maps of the ratios of
     their timing and of the differences of their physics on layers x
     particles.
@@ -343,8 +343,7 @@ def build_detector(config):
             if dense_hits is not None:
                 pages.append(detector_pages.hit_density(dense_hits, view, len(dense_events)))
             for fig in pages:
-                fig.suptitle(f"Detector with {det.layers} barrel layers")
-                fig.tight_layout()
+                retitle(fig, suffix=f"\n{det.layers} barrel layers")
             figs += pages
     return figs, {}
 
@@ -414,28 +413,25 @@ def plan_sections(config, data, names):
 
     Returns
     -------
-    list of (str, str, str, callable)
-        Name, title, prefix of the page titles and builder of every section.
+    list of (str, str, callable)
+        Name, prefix of the titles and builder of every section.
     """
     unknown = [n for n in names if n not in SECTION_KINDS]
     if unknown:
         raise SystemExit(f"Unknown sections {unknown}: choose among {list(SECTION_KINDS)}")
     sections = []
     if "detector" in names:
-        sections.append(("detector", "Simulation", "", lambda: build_detector(config)))
+        sections.append(("detector", "", lambda: build_detector(config)))
     for backend in data.backends:
         title = display_name(backend)
         if "reconstruction" in names:
-            sections.append((f"reconstruction_{backend}", f"{title}: reconstruction performance",
-                             title, functools.partial(build_reconstruction, config, data,
-                                                      backend)))
+            sections.append((f"reconstruction_{backend}", title,
+                             functools.partial(build_reconstruction, config, data, backend)))
         if "timing" in names:
-            sections.append((f"timing_{backend}", f"{title}: timing performance", title,
+            sections.append((f"timing_{backend}", title,
                              functools.partial(build_timing, config, data, backend)))
     if "comparison" in names:
-        title = " and ".join(map(display_name, data.backends))
-        sections.append(("comparison", f"{title} comparison", title,
-                         functools.partial(build_comparison, config, data)))
+        sections.append(("comparison", "", functools.partial(build_comparison, config, data)))
     return sections
 
 
@@ -453,41 +449,17 @@ def git_version():
     return commit + ("+" if dirty else "")
 
 
-def title_page(title, contents):
-    """Title page with the table of contents.
-
-    Parameters
-    ----------
-    title : str
-    contents : list of (str, int)
-        Title and number of pages of every section.
-
-    Returns
-    -------
-    matplotlib.figure.Figure
-    """
-    fig = plt.figure(figsize=(8.27, 11.69))   # A4
-    fig.text(0.5, 0.88, title, ha="center", va="top", fontsize=17, weight="bold", wrap=True)
-    fig.text(0.12, 0.72, "Contents", fontsize=13, weight="bold")
-    y, page = 0.68, 2
-    for number, (name, pages) in enumerate(contents, start=1):
-        fig.text(0.12, y, f"{number}.  {name}", fontsize=11)
-        fig.text(0.88, y, f"{page}" if pages else "(empty)", ha="right", fontsize=11)
-        y -= 0.035
-        page += pages
-    return fig
-
-
 def write_report(output, title, built):
-    """Write the PDF and the tables of every section.
+    """Write the PDF, one plot per page, and the tables of every section.
 
     Parameters
     ----------
     output : pathlib.Path
         PDF file; the tables go to the folder ``<name>_tables`` next to it.
     title : str
-    built : list of (str, str, list, dict)
-        Name, title, figures and tables of every section.
+        Title in the metadata of the PDF.
+    built : list of (str, list, dict)
+        Name, figures and tables of every section.
 
     Returns
     -------
@@ -497,19 +469,11 @@ def write_report(output, title, built):
     output.parent.mkdir(parents=True, exist_ok=True)
     tables_dir = output.with_name(f"{output.stem}_tables")
     tables_dir.mkdir(exist_ok=True)
-    total = 1 + sum(len(figs) for _, _, figs, _ in built)
     tmp = output.with_suffix(".tmp.pdf")
     with PdfPages(tmp) as pdf:
         pdf.infodict()["Title"] = title
-        fig = title_page(title, [(t, len(figs)) for _, t, figs, _ in built])
-        pdf.savefig(fig)
-        plt.close(fig)
-        page = 1
-        for number, (name, section_title, figs, tables) in enumerate(built, start=1):
+        for name, figs, tables in built:
             for fig in figs:
-                page += 1
-                fig.text(0.995, 0.002, f"{number}. {section_title}   ·   page {page}/{total}",
-                         ha="right", va="bottom", fontsize=7, color="0.5")
                 pdf.savefig(fig, bbox_inches="tight")
                 plt.close(fig)
             for table_name, table in tables.items():
@@ -517,7 +481,7 @@ def write_report(output, title, built):
                     table.to_csv(tables_dir / f"{name}_{table_name}.csv", index=False,
                                  float_format="%.5g")
     tmp.replace(output)
-    return total
+    return sum(len(figs) for _, figs, _ in built)
 
 
 def print_status(data, names):
@@ -577,24 +541,24 @@ def main(argv=None):
         return
 
     built = []
-    for name, title, prefix, builder in sections:
+    for name, prefix, builder in sections:
         LOGGER.info("Drawing %s", name)
         figs, tables = builder()
         figs = [f for f in figs if f is not None]
         for fig in figs:
             retitle(fig, prefix=prefix)
-        built.append((name, title, figs, tables))
+        built.append((name, figs, tables))
     report_title = config.get("report", "title", fallback="Report")
     pages = write_report(output, report_title, built)
 
-    for name, _, figs, _ in built:
+    for name, figs, _ in built:
         LOGGER.info("  %-22s %3d pages", name, len(figs))
     LOGGER.info("Runs analysed again: %d; report: %s (%d pages)", len(data.analysed), output,
                 pages)
     record = {"command": " ".join(sys.argv), "config": str(args.config),
               "config_content": {s: dict(config.items(s)) for s in config.sections()},
               "commit": git_version(), "date": datetime.now().isoformat(timespec="seconds"),
-              "sections": {name: len(figs) for name, _, figs, _ in built},
+              "sections": {name: len(figs) for name, figs, _ in built},
               "runs_analysed_again": data.analysed}
     output.with_suffix(".json").write_text(json.dumps(record, indent=2))
 

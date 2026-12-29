@@ -14,9 +14,9 @@ from test_physics import fake_result
 from test_timing import summaries
 
 
-def suptitle(fig):
-    """Title of a page (Figure.get_suptitle only exists from matplotlib 3.8)."""
-    return fig._suptitle.get_text()
+def titles(fig):
+    """Titles of the panels of a page, without the axes that have none (colour bars)."""
+    return [ax.get_title() for ax in fig.axes if ax.get_title()]
 
 
 # --- style ---------------------------------------------------------------------------------
@@ -28,10 +28,13 @@ def test_formats():
 
 
 def test_retitle():
-    fig = plt.figure()
-    fig.suptitle("Time per step")
+    """Every panel with a title, not the others."""
+    fig, axes = plt.subplots(1, 3)
+    axes[0].set_title("Time per event")
+    axes[1].set_title("Throughput")
     retitle(fig, prefix="Traccc", suffix=", 7 layers")
-    assert suptitle(fig) == "Traccc: Time per step, 7 layers"
+    assert [ax.get_title() for ax in axes] == ["Traccc: Time per event, 7 layers",
+                                               "Traccc: Throughput, 7 layers", ""]
 
 
 def test_shared_legend_one_entry_per_label():
@@ -111,7 +114,8 @@ def test_detail_pages():
     dist = physics.distributions({"4 layers": fake_result(seed=1), "6 layers": fake_result()})
     figs = reconstruction.detail_pages(dist, 100)
     assert len(figs) == 4
-    assert all(suptitle(f).endswith("\n100 particles per event") for f in figs)
+    assert all(t.endswith("\n100 particles per event") for f in figs for t in titles(f))
+    assert all(ax.get_xscale() == "linear" for f in figs for ax in f.axes)
     hough = {"4 layers": fake_result(fitted=False)}
     assert len(reconstruction.detail_pages(physics.distributions(hough), 100)) == 3
 
@@ -134,10 +138,11 @@ def timing_table(backend):
 def test_timing_thread_pages():
     """Against the particles and the layers, one line per threads; no steps for the Hough."""
     figs = timing_pages.thread_pages(timing_table("traccc"), [6], 100, "traccc")
-    assert [suptitle(f) for f in figs] == [
-        "Reconstruction time and throughput against the particles, 6 layers",
-        "Reconstruction time and throughput against the layers, 100 particles per event",
-        "Time per step, 6 layers"]
+    assert [titles(f) for f in figs] == [
+        [f"Time per event (file reading excluded)\n{which}",
+         f"Throughput (file reading included)\n{which}"]
+        for which in ("6 layers", "100 particles per event")] + [
+            ["Time per step, 1 thread\n6 layers", "Time per step, 8 threads\n6 layers"]]
     for fig, x in zip(figs, ([10, 100], [4, 6])):
         assert len(fig.axes) == 2 and not fig.axes[0].child_axes      # a single x axis
         assert [line.get_xdata().tolist() for line in fig.axes[0].lines] == [x, x]
@@ -159,7 +164,7 @@ def test_timing_layer_pages():
     traccc = timing_table("traccc")
     figs = timing_pages.layer_pages(traccc, timing.best_throughput(traccc), "traccc")
     assert len(figs) == 4
-    assert "GPU occupancy" in suptitle(figs[-1])
+    assert [ax.get_xlabel() for ax in figs[-1].axes] == ["Occupancy"] * 2
     throughput = figs[2].axes[0]
     assert [line.get_label() for line in throughput.lines] == ["4 layers: 8 threads",
                                                                 "6 layers: 8 threads"]
