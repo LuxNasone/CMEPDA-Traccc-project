@@ -4,13 +4,13 @@ import matplotlib
 
 ## Style of every plot: large text, legends without frame
 STYLE = {
-    "font.size": 14,
-    "axes.titlesize": 15,
-    "axes.labelsize": 15,
-    "xtick.labelsize": 13,
-    "ytick.labelsize": 13,
-    "legend.fontsize": 13,
-    "legend.title_fontsize": 13,
+    "font.size": 12,
+    "axes.titlesize": 13,
+    "axes.labelsize": 13,
+    "xtick.labelsize": 11,
+    "ytick.labelsize": 11,
+    "legend.fontsize": 11,
+    "legend.title_fontsize": 11,
     "legend.frameon": False,
     "legend.handlelength": 2.5,
     "lines.markersize": 4,
@@ -49,18 +49,6 @@ def display_name(backend):
     'Traccc'
     """
     return backend[:1].upper() + backend[1:]
-
-
-def signed(value, digits=3):
-    """Value with its sign, without a "-0.000" for what rounds to zero.
-
-    Examples
-    --------
-    >>> signed(0.0123), signed(-0.00001)
-    ('+0.012', '0.000')
-    """
-    text = f"{value:+.{digits}f}"
-    return f"{0:.{digits}f}" if float(text) == 0 else text
 
 
 def legend_text(label, stats_text=""):

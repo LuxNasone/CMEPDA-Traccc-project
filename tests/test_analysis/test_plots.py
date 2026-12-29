@@ -9,7 +9,7 @@ import physics
 import timing
 from plots import comparison, primitives, reconstruction
 from plots import timing as timing_pages
-from plots.style import display_name, legend_text, retitle, shared_legend, signed
+from plots.style import display_name, legend_text, retitle, shared_legend
 from test_physics import fake_result
 from test_timing import summaries
 
@@ -22,7 +22,6 @@ def titles(fig):
 # --- style ---------------------------------------------------------------------------------
 
 def test_formats():
-    assert signed(0.0123) == "+0.012" and signed(-0.00001) == "0.000"
     assert legend_text("a", "b") == "a: b" and legend_text("", "") is None
     assert display_name("hough") == "Hough"
 
@@ -77,8 +76,8 @@ def test_histograms_and_heatmap():
     assert ax.get_legend_handles_labels()[1] == ["A"]
     _, ax = plt.subplots()
     grid = pd.DataFrame([[1.0, np.nan], [0.5, 2.0]], index=[4, 6], columns=[10, 100])
-    primitives.heatmap(ax, grid, text=lambda v: f"{v:g}", log=True)
-    assert sorted(t.get_text() for t in ax.texts) == ["0.5", "1", "2"]
+    primitives.heatmap(ax, grid, log=True)
+    assert not ax.texts                                      # colours only, no numbers
     assert [t.get_text() for t in ax.get_yticklabels()] == ["4", "6"]
 
 
@@ -131,7 +130,7 @@ def test_zoomed_limits():
 
 def timing_table(backend):
     """Runs of one backend, with the columns of the timing pages."""
-    table = summaries().assign(t_reco_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
+    table = summaries().assign(t_chain_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
     return table[table["backend"] == backend]
 
 

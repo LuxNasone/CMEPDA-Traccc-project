@@ -16,7 +16,8 @@ from tqdm import tqdm
 from layout import particles_of
 from stats import median_error
 
-## Steps of the reconstruction timed as such: column -> name
+## Steps from the spacepoints to the tracks, those shared with the Hough transform
+## (which starts from the spacepoints): column -> name
 STEPS = {
     "t_seeding_ms": "Seeding",
     "t_params_ms": "Track params",
@@ -25,7 +26,7 @@ STEPS = {
     "t_hough_ms": "Hough transform",
 }
 
-## Steps of the breakdown of the time, in the order of the chain: column -> name
+## Steps of the complete chain, in their order: column -> name
 BREAKDOWN_STEPS = {
     "t_h2d_ms": "H2D copy",
     "t_clusterization_ms": "Clusterization",
@@ -101,8 +102,10 @@ def summarize(path):
     -------
     dict
         Run name and particles, events, median sizes, median, 16-84% band
-        and error of the median of the reconstruction time, median of every
-        step, throughput, threads used and their busy fraction.
+        and error of the median of the time of the complete chain
+        (``t_chain``, all the `BREAKDOWN_STEPS`) and of the steps shared by
+        the backends (``t_reco``, the `STEPS`), median of every step,
+        throughput, threads used and their busy fraction.
 
     Raises
     ------
@@ -112,18 +115,17 @@ def summarize(path):
     data = drop_warmup(pd.read_csv(path))
     if data.empty:
         raise ValueError(f"{path}: no events left after removing the warm-up")
-    t_reco = data[[c for c in STEPS if c in data.columns]].sum(axis=1)
     row = {
         "run": f"run_{particles_of(path)}",
         "particles": particles_of(path),
         "events": len(data),
-        "t_reco_ms": t_reco.median(),
-        "t_reco_lo_ms": t_reco.quantile(0.16),
-        "t_reco_hi_ms": t_reco.quantile(0.84),
         "t_read_ms": data["t_read_ms"].median() if "t_read_ms" in data else np.nan,
     }
-    row["t_reco_err_ms"] = float(median_error(0.5 * (row["t_reco_hi_ms"] - row["t_reco_lo_ms"]),
-                                              row["events"]))
+    for name, steps in (("t_chain", BREAKDOWN_STEPS), ("t_reco", STEPS)):
+        time = data[[c for c in steps if c in data.columns]].sum(axis=1)
+        low, high = time.quantile(0.16), time.quantile(0.84)
+        row.update({f"{name}_ms": time.median(), f"{name}_lo_ms": low, f"{name}_hi_ms": high,
+                    f"{name}_err_ms": float(median_error(0.5 * (high - low), len(data)))})
     for column in [*SIZE_COLUMNS, *BREAKDOWN_STEPS]:
         if column in data.columns:
             row[column] = data[column].median()
@@ -241,7 +243,7 @@ def gpu_occupancy(table, layers=None):
     t = table[table["layers"] == layers].sort_values(["particles", "threads_used"]).copy()
     t["in_flight"] = t["particles"] * t["threads_used"]
     t["particles_per_s"] = t["events_per_s"] * t["particles"]
-    t["time_ratio"] = t["t_reco_ms"] / t.groupby("particles")["t_reco_ms"].transform("first")
+    t["time_ratio"] = t["t_chain_ms"] / t.groupby("particles")["t_chain_ms"].transform("first")
     return t[["layers", "particles", "threads_used", "in_flight", "particles_per_s",
               "time_ratio"]].reset_index(drop=True)
 
@@ -264,7 +266,8 @@ def ratio_map(table, best, numerator, denominator):
     -------
     pandas.DataFrame
         layers, particles, latency_gain (time per event of the denominator
-        over the one of the numerator, with the fewest threads) and
+        over the one of the numerator, with the fewest threads, only for the
+        steps shared by the backends) and
         throughput_gain (best throughput of the numerator over the one of
         the denominator); above 1 the numerator is faster.
     """

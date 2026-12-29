@@ -26,7 +26,7 @@ def test_thread_usage():
 
 
 def test_summarize(tmp_path):
-    """Medians, throughput and threads of a run; reading and copies not in t_reco."""
+    """Medians, throughput and threads; copies in t_chain but not in t_reco, reading in none."""
     path = write_performance(tmp_path / "run_100" / "logs" / "gpu_performance.csv", 100,
                              threads=2, events=12)
     row = timing.summarize(path)
@@ -37,6 +37,9 @@ def test_summarize(tmp_path):
     assert row["t_reco_lo_ms"] <= row["t_reco_ms"] <= row["t_reco_hi_ms"]
     assert row["t_reco_err_ms"] == pytest.approx(
         1.2533 * 0.5 * (row["t_reco_hi_ms"] - row["t_reco_lo_ms"]) / np.sqrt(10))
+    chain = data[[c for c in timing.BREAKDOWN_STEPS if c in data]].sum(axis=1)
+    assert row["t_chain_ms"] == pytest.approx(chain.median())
+    assert row["t_chain_ms"] > row["t_reco_ms"]
     span = data["t_end_ms"].max() - data["t_start_ms"].min()
     assert row["events_per_s"] == pytest.approx(1000 * 10 / span)
     assert row["threads_used"] == 2 and 0 < row["thread_usage"] <= 1
@@ -49,6 +52,7 @@ def test_summarize_hough(tmp_path):
                              traccc=False)
     row = timing.summarize(path)
     assert "n_seeds" not in row and row["t_reco_ms"] == pytest.approx(row["t_hough_ms"])
+    assert row["t_chain_ms"] == row["t_reco_ms"]
 
 
 def test_summarize_only_warmup_is_an_error(tmp_path):
@@ -86,7 +90,8 @@ def summaries():
                                  "threads": threads, "threads_used": threads,
                                  "t_reco_ms": scale * (5.0 + layers + 0.1 * particles) * threads,
                                  "events_per_s": rate / scale})
-    return pd.DataFrame(rows)
+    # The complete chain takes twice the time of the shared steps
+    return pd.DataFrame(rows).assign(t_chain_ms=lambda t: 2 * t["t_reco_ms"])
 
 
 def test_best_throughput():

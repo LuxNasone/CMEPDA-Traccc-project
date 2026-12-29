@@ -83,8 +83,8 @@ def histograms(ax, table, labels=None, colours=None, **kwargs):
                   color=_colour(colours, name, i), **kwargs)
 
 
-def heatmap(ax, grid, text, log=False, cmap="RdBu_r", min_limit=1e-3, colorbar=""):
-    """Map of a quantity on two variables, with the value written in every cell.
+def heatmap(ax, grid, log=False, cmap="RdBu_r", min_limit=1e-3, colorbar=""):
+    """Map of a quantity on two variables, read on the colour bar.
 
     The colour scale is symmetric around zero (around one for ``log``).
 
@@ -94,8 +94,6 @@ def heatmap(ax, grid, text, log=False, cmap="RdBu_r", min_limit=1e-3, colorbar="
     grid : pandas.DataFrame
         Values; the index is drawn on y (barrel layers), the columns on x
         (particles per event).
-    text : callable
-        Value -> text written in its cell.
     log : bool, optional
         Colour by the log10 of the values (for ratios).
     cmap : str, optional
@@ -114,10 +112,6 @@ def heatmap(ax, grid, text, log=False, cmap="RdBu_r", min_limit=1e-3, colorbar="
     image = ax.pcolormesh(np.arange(grid.shape[1] + 1) - 0.5, np.arange(grid.shape[0] + 1) - 0.5,
                           shown, cmap=cmap,
                           norm=TwoSlopeNorm(vmin=-limit, vcenter=0.0, vmax=limit))
-    for i in range(grid.shape[0]):
-        for j in range(grid.shape[1]):
-            if np.isfinite(values[i, j]):
-                ax.text(j, i, text(values[i, j]), ha="center", va="center", fontsize=13)
     ax.set_xticks(range(grid.shape[1]), [f"{p:g}" for p in grid.columns])
     ax.set_yticks(range(grid.shape[0]), [f"{n}" for n in grid.index])
     ax.set_xlabel("Particles per event")

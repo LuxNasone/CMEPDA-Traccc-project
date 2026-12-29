@@ -23,8 +23,8 @@ RESIDUALS = (("rel_pt", r"$(p_T^{\mathrm{reco}} - p_T^{\mathrm{true}})\,/\,p_T^{
               r"$\theta$ residuals"))
 
 ## Resolutions against the pT: column, axis label, title
-RESOLUTIONS = (("rel_pt", r"Relative $p_T$ resolution", r"Relative $p_T$ resolution"),
-               ("res_phi", r"$\phi$ resolution [mrad]", r"$\phi$ resolution"))
+RESOLUTIONS = (("rel_pt", r"$\sigma(p_T)\,/\,p_T$", r"$p_T$ resolution"),
+               ("res_phi", r"$\sigma(\phi)$ [mrad]", r"$\phi$ resolution"))
 
 
 def rates(summary):
@@ -135,15 +135,14 @@ def residuals(distributions, colours):
             continue
         hist, st = distributions[column]
         labels = {r["group"]: legend_text(r["group"], f"width {r['width']:.3g}, "
-                                                      f"{r['outside']:.1%} outside, "
-                                                      f"{r['tracks']} tracks")
+                                                      f"{r['outside']:.1%} outside")
                   for _, r in st.iterrows()}
         draw.histograms(ax, hist, labels, colours)
         ax.axvline(0, color="grey", lw=0.8, ls="--", label="zero residual")
         ax.locator_params(axis="x", nbins=4)   # the labels in rad are long
         ax.set_xlabel(xlabel)
         ax.set_ylabel("Normalized tracks")
-        ax.set_title(f"{title} (matched tracks)")
+        ax.set_title(title)
         # Below the axes: in a narrow panel the legend would hide the peak
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2))
     fig.tight_layout()

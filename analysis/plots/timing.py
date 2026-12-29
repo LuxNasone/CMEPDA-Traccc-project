@@ -45,7 +45,7 @@ def time_and_throughput(table, x):
     matplotlib.figure.Figure
     """
     table = table.sort_values("threads").assign(group=lambda t: t["threads"].map(threads_label))
-    panels = [("t_reco_ms", "Time per event [ms]",
+    panels = [("t_chain_ms", "Time per event [ms]",
                "Time per event (file reading excluded)")]
     if "events_per_s" in table and table["events_per_s"].notna().any():
         panels.append(("events_per_s", "Throughput [events/s]",
@@ -156,18 +156,16 @@ def layers_time(table, threads):
     """
     t = table[table["threads"] == threads]
     fig, ax = plt.subplots(figsize=(8, 5))
-    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_reco_ms", group="layers",
-                label="{} layers", err="t_reco_err_ms")
+    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_chain_ms", group="layers",
+                label="{} layers", err="t_chain_err_ms")
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("Particles per event")
     ax.set_ylabel("Time per event [ms]")
     ax.grid(True, which="both", alpha=0.3)
     ax.legend()
-    steps = ", ".join(name.lower() for c, name in timing.STEPS.items()
-                      if c in t.columns and t[c].notna().any())
-    ax.set_title(f"Median time per event, {threads_label(threads)}\n{steps}\n"
-                 "(file reading, copies, clusterization,\nspacepoints and output excluded)")
+    ax.set_title(f"Median time per event, {threads_label(threads)}\n"
+                 "(file reading and output excluded)")
     fig.tight_layout()
     return fig
 
