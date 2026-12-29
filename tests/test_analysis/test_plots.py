@@ -130,7 +130,10 @@ def test_zoomed_limits():
 
 def timing_table(backend):
     """Runs of one backend, with the columns of the timing pages."""
-    table = summaries().assign(t_event_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0)
+    table = summaries().assign(t_event_err_ms=0.1, t_read_ms=1.0, t_seeding_ms=1.0,
+                               t_output_ms=0.5)
+    n = table["particles"]
+    table = table.assign(n_spacepoints=9 * n, n_seeds=2 * n, n_found_tracks=n, n_fitted_tracks=n)
     return table[table["backend"] == backend]
 
 
@@ -138,7 +141,7 @@ def test_timing_thread_pages():
     """Against the particles and the layers, one line per threads; no steps for the Hough."""
     figs = timing_pages.thread_pages(timing_table("traccc"), [6], 100, "traccc")
     assert [titles(f) for f in figs] == [
-        [f"Time per event (file reading included)\n{which}",
+        [f"Time per event (file reading and output included)\n{which}",
          f"Throughput (file reading and output included)\n{which}"]
         for which in ("6 layers", "100 particles per event")] + [
             ["Time per step, 1 thread\n6 layers", "Time per step, 8 threads\n6 layers"]]
@@ -150,10 +153,10 @@ def test_timing_thread_pages():
     assert len(timing_pages.thread_pages(timing_table("hough"), [], 100, "hough")) == 3
 
 
-def test_breakdowns_show_reading():
+def test_breakdowns_show_reading_and_output():
     fig = timing_pages.breakdowns({"1 thread": timing_table("traccc").head(2)})
     labels = [t.get_text() for t in fig.legends[0].get_texts()]
-    assert {"File reading", "Seeding"} == set(labels)
+    assert {"File reading", "Seeding", "Output"} == set(labels)
 
 
 def test_breakdowns_two_panels_per_row():
@@ -168,9 +171,14 @@ def test_timing_layer_pages():
     """Particles on x, one line per detector."""
     traccc = timing_table("traccc")
     figs = timing_pages.layer_pages(traccc, timing.best_throughput(traccc), "traccc")
-    assert len(figs) == 4
+    assert len(figs) == 5
+    assert titles(figs[0]) == ["Spacepoints", "Seeds", "Found tracks", "Fitted tracks"]
+    for ax, factor in zip(figs[0].axes, (9, 2, 1, 1)):
+        assert ax.get_xlabel() == "Particles per event"
+        assert [line.get_ydata().tolist() for line in ax.lines] == [[10 * factor, 100 * factor]] * 2
+    assert [t.get_text() for t in figs[0].legends[0].get_texts()] == ["4 layers", "6 layers"]
     assert [ax.get_xlabel() for ax in figs[-1].axes] == ["Occupancy"] * 2
-    throughput = figs[2].axes[0]
+    throughput = figs[3].axes[0]
     assert [line.get_label() for line in throughput.lines] == ["4 layers: 8 threads",
                                                                 "6 layers: 8 threads"]
     assert throughput.lines[0].get_xdata().tolist() == [10, 100]

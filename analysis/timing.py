@@ -36,11 +36,12 @@ BREAKDOWN_STEPS = {
 }
 
 ## Sizes of an event whose median is kept, in the order of the chain
-SIZE_COLUMNS = ("n_measurements", "n_spacepoints", "n_seeds", "n_found_tracks")
+SIZE_COLUMNS = ("n_measurements", "n_spacepoints", "n_seeds", "n_found_tracks",
+                "n_fitted_tracks")
 
 
-## Measured steps of an event: the reading of the input file, then the chain (the
-## output has no timer of its own, see `summarize`): column -> name
+## Steps of an event with a timer of their own: the reading of the input file, then
+## the chain (the output has none, see `summarize`): column -> name
 EVENT_STEPS = {
     "t_read_ms": "File reading",
     **BREAKDOWN_STEPS,
@@ -110,13 +111,13 @@ def summarize(path):
     -------
     dict
         Run name and particles, events, median sizes, median, 16-84% band
-        and error of the median of the time of the event without the output
-        (``t_event``, all the `EVENT_STEPS`: file reading and complete chain)
-        and with it (``t_total``, from the start to the end of the event),
+        and error of the median of the time of the event (``t_event``, from
+        its start to its end: file reading, complete chain and output),
         median of every step and of the output (``t_output``, the part of
-        ``t_total`` outside the steps: the writing of the files and the
-        little untimed work between the steps), throughput, threads used and
-        their busy fraction.
+        ``t_event`` outside the `EVENT_STEPS`: the writing of the files and
+        the little untimed work between the steps), throughput, threads used
+        and their busy fraction. Without the start and end of the events
+        ``t_event`` is the sum of the steps, without the output.
 
     Raises
     ------
@@ -131,14 +132,13 @@ def summarize(path):
         "particles": particles_of(path),
         "events": len(data),
     }
-    times = {"t_event": data[[c for c in EVENT_STEPS if c in data.columns]].sum(axis=1)}
+    time = data[[c for c in EVENT_STEPS if c in data.columns]].sum(axis=1)
     if {"t_start_ms", "t_end_ms"}.issubset(data.columns):
-        times["t_total"] = data["t_end_ms"] - data["t_start_ms"]
-        row["t_output_ms"] = (times["t_total"] - times["t_event"]).median()
-    for name, time in times.items():
-        low, high = time.quantile(0.16), time.quantile(0.84)
-        row.update({f"{name}_ms": time.median(), f"{name}_lo_ms": low, f"{name}_hi_ms": high,
-                    f"{name}_err_ms": float(median_error(0.5 * (high - low), len(data)))})
+        steps, time = time, data["t_end_ms"] - data["t_start_ms"]
+        row["t_output_ms"] = (time - steps).median()
+    low, high = time.quantile(0.16), time.quantile(0.84)
+    row.update({"t_event_ms": time.median(), "t_event_lo_ms": low, "t_event_hi_ms": high,
+                "t_event_err_ms": float(median_error(0.5 * (high - low), len(data)))})
     for column in [*SIZE_COLUMNS, *EVENT_STEPS]:
         if column in data.columns:
             row[column] = data[column].median()
@@ -286,8 +286,8 @@ def ratio_map(table, best, numerator, denominator):
     """
     keys = ["layers", "particles"]
     single = fewest_threads(table)
-    t_num = single[single["backend"] == numerator].set_index(keys)["t_total_ms"]
-    t_den = single[single["backend"] == denominator].set_index(keys)["t_total_ms"]
+    t_num = single[single["backend"] == numerator].set_index(keys)["t_event_ms"]
+    t_den = single[single["backend"] == denominator].set_index(keys)["t_event_ms"]
     r_num = best[best["backend"] == numerator].set_index(keys)["best_events_per_s"]
     r_den = best[best["backend"] == denominator].set_index(keys)["best_events_per_s"]
     out = pd.DataFrame({"latency_gain": t_den / t_num, "throughput_gain": r_num / r_den})

@@ -14,7 +14,8 @@ backend of ``[report] backends``:
 ``timing``
     time and throughput for every number of threads, against the particles
     (detectors of ``[timing] thread_layers``) and against the layers, time
-    per step, then the comparison of the detectors;
+    per step, then the comparison of the detectors, with the spacepoints,
+    seeds and tracks of an event (traccc);
 ``comparison``
     purity of every backend together, maps of the ratios of
     their timing and of the differences of their physics on layers x

@@ -10,11 +10,18 @@ from plots.style import retitle, shared_legend
 ## Colour of every step of the reconstruction, the same on all the pages
 STEP_COLOURS = {step: f"C{i}" for i, step in enumerate(timing.BREAKDOWN_STEPS)}
 
-## Bars of the time per step: file reading, then the steps of the chain
+## Bars of the time per step: file reading, the steps of the chain, output
 BARS = {"t_read_ms": {"label": timing.EVENT_STEPS["t_read_ms"], "color": "lightgrey",
                       "hatch": "//", "edgecolor": "grey"},
         **{step: {"label": name, "color": STEP_COLOURS[step]}
-           for step, name in timing.BREAKDOWN_STEPS.items()}}
+           for step, name in timing.BREAKDOWN_STEPS.items()},
+        "t_output_ms": {"label": "Output", "color": "white", "hatch": "..",
+                        "edgecolor": "grey"}}
+
+## Panels of the sizes of an event, in the order of the chain: column -> name
+SIZES = {"n_spacepoints": "Spacepoints", "n_seeds": "Seeds",
+         "n_found_tracks": "Found tracks", "n_fitted_tracks": "Fitted tracks"}
+
 
 def threads_label(threads):
     """Name of a series of the study of the threads.
@@ -46,7 +53,7 @@ def time_and_throughput(table, x):
     """
     table = table.sort_values("threads").assign(group=lambda t: t["threads"].map(threads_label))
     panels = [("t_event_ms", "Time per event [ms]",
-               "Time per event (file reading included)")]
+               "Time per event (file reading and output included)")]
     if "events_per_s" in table and table["events_per_s"].notna().any():
         panels.append(("events_per_s", "Throughput [events/s]",
                        "Throughput (file reading and output included)"))
@@ -141,6 +148,37 @@ def thread_pages(table, layers, particles, backend):
 
 # --- one line per number of layers ---------------------------------------------------------
 
+def layers_sizes(table, threads):
+    """Spacepoints, seeds, found and fitted tracks against the particles.
+
+    One panel per quantity, one line per detector: medians over the events.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        Summaries of the runs of one backend.
+    threads : int
+        The sizes do not depend on the threads: one series is enough.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+    """
+    t = table[table["threads"] == threads].sort_values("layers")
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9))
+    for ax, (column, name) in zip(axes.flat, SIZES.items()):
+        draw.curves(ax, t, x="particles", y=column, group="layers", label="{} layers")
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("Particles per event")
+        ax.set_ylabel(f"{name} per event")
+        ax.grid(True, which="both", alpha=0.3)
+        ax.set_title(name)
+    fig.tight_layout()
+    shared_legend(fig)
+    return fig
+
+
 def layers_time(table, threads):
     """Time per event against the particles, one line per detector.
 
@@ -165,7 +203,7 @@ def layers_time(table, threads):
     ax.grid(True, which="both", alpha=0.3)
     ax.legend()
     ax.set_title(f"Median time per event, {threads_label(threads)}\n"
-                 "(file reading included, output excluded)")
+                 "(file reading and output included)")
     fig.tight_layout()
     return fig
 
@@ -305,8 +343,9 @@ def layer_pages(table, best, backend):
     list of matplotlib.figure.Figure
     """
     threads = int(table["threads"].min())
-    figs = [layers_time(table, threads)]
-    # The Hough transform is a single step on the CPU: no breakdown, no GPU
+    # The Hough transform is a single step on the CPU: no seeds, no breakdown, no GPU
+    figs = [layers_sizes(table, threads)] if backend != "hough" else []
+    figs.append(layers_time(table, threads))
     if backend != "hough":
         figs.append(layers_steps(table, threads, table["particles"].max()))
     figs.append(layers_throughput(best))

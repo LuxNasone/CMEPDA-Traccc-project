@@ -26,25 +26,25 @@ def test_thread_usage():
 
 
 def test_summarize(tmp_path):
-    """Medians, throughput and threads; all the steps in t_event, the output only in t_total."""
+    """Medians, throughput and threads; t_event has all the steps and the output."""
     path = write_performance(tmp_path / "run_100" / "logs" / "gpu_performance.csv", 100,
                              threads=2, events=12)
     row = timing.summarize(path)
     data = timing.drop_warmup(pd.read_csv(path))
-    t_event = data[["t_read_ms", "t_h2d_ms", "t_clusterization_ms", "t_seeding_ms",
-                    "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
+    steps = data[["t_read_ms", "t_h2d_ms", "t_clusterization_ms", "t_seeding_ms",
+                  "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
     assert row["run"] == "run_100" and row["particles"] == 100 and row["events"] == 10
-    assert row["t_event_ms"] == pytest.approx(t_event.median())
+    assert row["t_event_ms"] == pytest.approx(steps.median() + 0.5)
     assert row["t_event_lo_ms"] <= row["t_event_ms"] <= row["t_event_hi_ms"]
     assert row["t_event_err_ms"] == pytest.approx(
         1.2533 * 0.5 * (row["t_event_hi_ms"] - row["t_event_lo_ms"]) / np.sqrt(10))
     # The output (0.5 ms) is what is left of the time from the start to the end
     assert row["t_read_ms"] == 1.0
     assert row["t_output_ms"] == pytest.approx(0.5)
-    assert row["t_total_ms"] == pytest.approx(row["t_event_ms"] + 0.5)
     span = data["t_end_ms"].max() - data["t_start_ms"].min()
     assert row["events_per_s"] == pytest.approx(1000 * 10 / span)
     assert row["threads_used"] == 2 and 0 < row["thread_usage"] <= 1
+    assert row["n_fitted_tracks"] == 100
     assert row["n_seeds"] == 200 and row["t_h2d_ms"] == pytest.approx(0.1)
 
 
@@ -53,8 +53,17 @@ def test_summarize_hough(tmp_path):
     path = write_performance(tmp_path / "run_10" / "logs" / "hough_performance.csv", 10,
                              traccc=False)
     row = timing.summarize(path)
-    assert "n_seeds" not in row and row["t_event_ms"] == pytest.approx(row["t_hough_ms"] + 1)
-    assert row["t_total_ms"] == pytest.approx(row["t_event_ms"] + 0.5)
+    # 1 ms of reading, 0.5 ms of output
+    assert "n_seeds" not in row and row["t_event_ms"] == pytest.approx(row["t_hough_ms"] + 1.5)
+
+
+def test_summarize_without_start_and_end(tmp_path):
+    """Without the start and end of the events: the sum of the steps, no output."""
+    path = tmp_path / "run_10" / "logs" / "hough_performance.csv"
+    path.parent.mkdir(parents=True)
+    pd.DataFrame({"t_read_ms": [9.0, 1.0, 1.0], "t_hough_ms": [9.0, 2.0, 2.0]}).to_csv(path)
+    row = timing.summarize(path)
+    assert row["t_event_ms"] == pytest.approx(3.0) and "t_output_ms" not in row
 
 
 def test_summarize_only_warmup_is_an_error(tmp_path):
@@ -90,12 +99,9 @@ def summaries():
                 for threads, rate in ((1, 10.0), (8, 50.0)):
                     rows.append({"backend": backend, "layers": layers, "particles": particles,
                                  "threads": threads, "threads_used": threads,
-                                 "t_total_ms": scale * (5.0 + layers + 0.1 * particles) * threads,
+                                 "t_event_ms": scale * (5.0 + layers + 0.1 * particles) * threads,
                                  "events_per_s": rate / scale})
-    # The output takes half of the event in traccc, nothing in the Hough transform: the
-    # ratios of t_event and t_total differ
-    return pd.DataFrame(rows).assign(t_event_ms=lambda t: t["t_total_ms"].where(
-        t["backend"] == "hough", 0.5 * t["t_total_ms"]))
+    return pd.DataFrame(rows)
 
 
 def test_best_throughput():

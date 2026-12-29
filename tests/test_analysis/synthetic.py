@@ -185,6 +185,7 @@ def write_performance(path, particles, threads=2, events=12, seed=0, traccc=True
         if traccc:
             row.update({"n_cells": 30 * particles, "n_measurements": 10 * particles,
                         "n_seeds": 2 * particles, "n_found_tracks": particles,
+                        "n_fitted_tracks": particles,
                         "t_clusterization_ms": 0.2, "t_h2d_ms": 0.1,
                         "t_seeding_ms": seeding, "t_finding_ms": finding,
                         "t_fitting_ms": fitting})
