@@ -217,7 +217,7 @@ int simulate(const toy_config& cfg,
 int main(int argc, char* argv[]) {
 
   if (argc != 2) {
-    std::cerr << "Uso: " << argv[0] << " <file di configurazione>\n";
+    std::cerr << "Usage: " << argv[0] << " <configuration file>\n";
     return 1;
   }
 
@@ -244,7 +244,7 @@ int main(int argc, char* argv[]) {
 
     return simulate(cfg, generation_opts, output_opts, propagation_opts);
   } catch (const std::exception& error) {
-    std::cerr << "Errore: " << error.what() << '\n';
+    std::cerr << "Error: " << error.what() << '\n';
     return 1;
   }
 }

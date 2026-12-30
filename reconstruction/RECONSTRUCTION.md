@@ -36,7 +36,7 @@ The spacepoints are required input for the Hough transform algorithm. See the fo
 
 ## Hough reconstruction
 
-In order to run the Hough algorithm you must use the `reconstruction/traccc/run_traccc.sh` command, on the spacepoints written by traccc (See above section).
+In order to run the Hough algorithm you must use the `reconstruction/hough/run_hough.sh` command, on the spacepoints written by traccc (See above section).
 Reconstruction parameters can be configured in the `reconstruction/hough/hough.conf` file.
 Some examples:
 

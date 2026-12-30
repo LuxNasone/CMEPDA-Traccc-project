@@ -67,6 +67,10 @@ def test_status_tells_what_would_be_done(tmp_path, capsys):
     assert "Reconstructed runs: 4, to analyse: 4" in out
     assert "Timing series: 8, to read: 8" in out
     assert not (tmp_path / "out" / "report.pdf").exists()
+    # Only the items of the sections asked for
+    report.main(["-c", str(config), "--status", "-s", "timing"])
+    out = capsys.readouterr().out
+    assert "to analyse: 0" in out and "to read: 8" in out
 
 
 def test_report_rejects_unknown_sections(tmp_path):

@@ -11,12 +11,10 @@ from plots.style import retitle, shared_legend
 STEP_COLOURS = {step: f"C{i}" for i, step in enumerate(timing.BREAKDOWN_STEPS)}
 
 ## Bars of the time per step: file reading, the steps of the chain, output
-BARS = {"t_read_ms": {"label": timing.EVENT_STEPS["t_read_ms"], "color": "lightgrey",
-                      "hatch": "//", "edgecolor": "grey"},
+BARS = {"t_read_ms": {"label": timing.EVENT_STEPS["t_read_ms"], "color": "gold"},
         **{step: {"label": name, "color": STEP_COLOURS[step]}
            for step, name in timing.BREAKDOWN_STEPS.items()},
-        "t_output_ms": {"label": "Output", "color": "white", "hatch": "..",
-                        "edgecolor": "grey"}}
+        "t_output_ms": {"label": "Output", "color": "navy"}}
 
 ## Panels of the sizes of an event, in the order of the chain: column -> name
 SIZES = {"n_spacepoints": "Spacepoints", "n_seeds": "Seeds",

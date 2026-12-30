@@ -1,5 +1,5 @@
 /**
- * @file csv_writer.hpp
+ * @file traccc_csv_writer.hpp
  * @brief Writes the spacepoints and the reconstructed tracks of an event
  *        to CSV files.
  */

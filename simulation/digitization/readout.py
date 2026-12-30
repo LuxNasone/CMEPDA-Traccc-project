@@ -14,8 +14,8 @@ class Readout:
         @brief Default constructor
         @param mean_noise : (float) mean of the gaussian noise, in electrons
                             (usually 0, since the pedestal is subtracted)
-        @param sigma_noise : (float) sigma of the gaussian noise, in electrons. Must be positive.
-        @param thr : (float) threshold in electrons for the signal charge. Must be positive.
+        @param sigma_noise : (float) sigma of the gaussian noise, in electrons. Must be positive or zero.
+        @param thr : (float) threshold in electrons for the signal charge. Must be positive or zero.
         @param noisy_fraction : (float) probability that a pixel fires without
                                 any particle in an event. Must be between 0 and 1.
         @param seed : (int) statistical seed for sampling
@@ -65,7 +65,7 @@ class Readout:
         @return geometry_id, channel_0, channel_1, charge : one entry per noisy
                 pixel. The number per module follows a Poisson distribution and
                 the charge is the threshold plus an exponential with scale
-                sigma_noise, so it is always read out.
+                sigma_noise (before roll_noise, which can bring it below the threshold).
         '''
         rng = self.rng if rng is None else rng
         modules = np.asarray(modules, dtype=np.uint64)

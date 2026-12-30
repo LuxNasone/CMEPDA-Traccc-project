@@ -487,7 +487,9 @@ def write_report(output, title, built):
 
 def print_status(data, names):
     """Tell what would be computed again, without doing it."""
-    runs, series = data.stale() if {"reconstruction", "comparison"} & set(names) else ([], [])
+    runs, series = data.stale()
+    if not {"reconstruction", "comparison"} & set(names):
+        runs = []
     if not {"timing", "comparison"} & set(names):
         series = []
     print(f"Reconstructed runs: {len(data.runs)}, to analyse: {len(runs)}")

@@ -17,9 +17,9 @@ class LandauDeposit:
     def __init__(self, loc, scale, width, seed):
         '''
         @brief Default constructor
-        @param loc : (float) most probable charge per unit thickness, in electrons/um. Required positive or zero.
-        @param scale : (float) width of the distribution per unit thickness, in electrons/um. Required strictly positive.
-        @param width : (float) sensor thickness, in um: it scales the total charge. Required positive or zero
+        @param loc : (float) most probable charge per unit thickness, in electrons/um. Required strictly positive.
+        @param scale : (float) width of the distribution per unit thickness, in electrons/um. Required positive or zero.
+        @param width : (float) sensor thickness, in um: it scales the total charge. Required strictly positive
         @param seed : (int) statistical seed of the random generator
         '''
         if width <= 0:
@@ -72,8 +72,8 @@ class ChargeCloud:
     def __init__(self, sigma, n_sigma=4.0):
         '''
         @brief Default constructor
-        @param sigma : (float) width of the cloud, in mm. With 0 all the charge goes to the crossed pixel. Assumed strictly positive.
-        @param n_sigma : (float) distance, in sigma, beyond which the charge is neglected. Assumed positive or zero
+        @param sigma : (float) width of the cloud, in mm. With 0 all the charge goes to the crossed pixel. Required positive or zero.
+        @param n_sigma : (float) distance, in sigma, beyond which the charge is neglected. Required strictly positive
         '''
         if sigma < 0 or n_sigma <= 0:
             raise ValueError("sigma must be non-negative and n_sigma positive")
@@ -118,7 +118,7 @@ class ChargeCloud:
         @brief Pixels near each crossing along one axis and the charge fraction each of them collects:
 
         1. Calculates the spread in channel units, thus obtaining the channel that gathered charge
-        2. Gets the center along x (0) or y (0), with the channel_center method (direction chesen with axis)
+        2. Gets the center along x (0) or y (1), with the channel_center method (direction chesen with axis)
         3. Calculates upper/lower bounds of each pixel (use pitch method)
         4. Calculates the fractions with two gaussian cumulative functions
 
@@ -127,7 +127,7 @@ class ChargeCloud:
         @param centre : (array of int) crossed channel along the axis
         @param axis : (int) 0 for local_0, 1 for local_1
         @return channels, fractions : arrays of shape (crossings, pixels).
-                If sigma is zero, a vector of None is returned as no other pixels are interested by the charge spread besides the crossed one (fraction = 1) 
+                If sigma is zero, only the crossed pixel is returned, with fraction 1 
         '''
         if self.sigma == 0: return centre[:, None], np.ones((len(local), 1))
 

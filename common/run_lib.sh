@@ -14,13 +14,15 @@ parse_arguments() {
     done
 }
 
-# extra_value <name> <default>: value of --<name>=<value> in extra (the last one), or the default
+# extra_value <name> <default>: value of --<name>=<value> or --<name> <value> in extra (the last one), or the default
 extra_value() {
-    local value=$2 arg
+    local value=$2 arg previous=
     for arg in "${extra[@]+"${extra[@]}"}"; do
         case "$arg" in
             "--$1="*) value=${arg#*=} ;;
+            *) if [ "$previous" = "--$1" ]; then value=$arg; fi ;;
         esac
+        previous=$arg
     done
     echo "$value"
 }

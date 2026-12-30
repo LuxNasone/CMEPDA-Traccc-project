@@ -2,7 +2,7 @@
 @brief Creates the cells read by traccc from the measurements of the toy MC.
 
 The events are independent (each has its own random generator, see event_rng),
-so they are digitized in parallel by a pool of processes, one event per task.
+so they are digitized in parallel by a pool of processes.
 The cells do not depend on the number of processes.
 
 Usage:
