@@ -178,6 +178,12 @@ def test_timing_layer_pages():
         assert [line.get_ydata().tolist() for line in ax.lines] == [[10 * factor, 100 * factor]] * 2
     assert [t.get_text() for t in figs[0].legends[0].get_texts()] == ["4 layers", "6 layers"]
     assert [ax.get_xlabel() for ax in figs[-1].axes] == ["Occupancy"] * 2
+    assert titles(figs[1]) == [f"{name}, 1 thread\n(file reading and output included)"
+                               for name in ("Median time per event", "Throughput")]
+    single = traccc[traccc["threads"] == 1].sort_values(["layers", "particles"])
+    assert [y for line in figs[1].axes[1].lines for y in line.get_ydata()] == \
+        single["events_per_s"].tolist()
+    assert [t.get_text() for t in figs[1].legends[0].get_texts()] == ["4 layers", "6 layers"]
     throughput = figs[3].axes[0]
     assert [line.get_label() for line in throughput.lines] == ["4 layers: 8 threads",
                                                                 "6 layers: 8 threads"]

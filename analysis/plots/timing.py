@@ -178,31 +178,39 @@ def layers_sizes(table, threads):
 
 
 def layers_time(table, threads):
-    """Time per event against the particles, one line per detector.
+    """Time per event and throughput against the particles, one line per detector.
 
     Parameters
     ----------
     table : pandas.DataFrame
         Summaries of the runs of one backend.
     threads : int
+        Threads of the runs drawn, the same on both panels.
 
     Returns
     -------
     matplotlib.figure.Figure
+        Only the panel of the time without the throughput in the table.
     """
-    t = table[table["threads"] == threads]
-    fig, ax = plt.subplots(figsize=(8, 5))
-    draw.curves(ax, t.sort_values("layers"), x="particles", y="t_event_ms", group="layers",
-                label="{} layers", err="t_event_err_ms")
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlabel("Particles per event")
-    ax.set_ylabel("Time per event [ms]")
-    ax.grid(True, which="both", alpha=0.3)
-    ax.legend()
-    ax.set_title(f"Median time per event, {threads_label(threads)}\n"
-                 "(file reading and output included)")
+    t = table[table["threads"] == threads].sort_values("layers")
+    panels = [("t_event_ms", "t_event_err_ms", "Time per event [ms]", "Median time per event")]
+    if "events_per_s" in t and t["events_per_s"].notna().any():
+        panels.append(("events_per_s", None, "Throughput [events/s]", "Throughput"))
+    fig, axes = plt.subplots(1, len(panels), figsize=(13 if len(panels) == 2 else 8, 5),
+                             squeeze=False)
+    # The same colour for a detector on both panels, even if it misses on one
+    colours = {n: f"C{i % 10}" for i, n in enumerate(t["layers"].unique())}
+    for ax, (y, err, ylabel, title) in zip(axes[0], panels):
+        draw.curves(ax, t.dropna(subset=[y]), x="particles", y=y, group="layers",
+                    label="{} layers", err=err, colours=colours)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlabel("Particles per event")
+        ax.set_ylabel(ylabel)
+        ax.grid(True, which="both", alpha=0.3)
+        ax.set_title(f"{title}, {threads_label(threads)}\n(file reading and output included)")
     fig.tight_layout()
+    shared_legend(fig, axes[0])
     return fig
 
 
