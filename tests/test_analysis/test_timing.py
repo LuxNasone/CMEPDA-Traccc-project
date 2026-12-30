@@ -35,6 +35,8 @@ def test_summarize(tmp_path):
                   "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
     assert row["run"] == "run_100" and row["particles"] == 100 and row["events"] == 10
     assert row["t_event_ms"] == pytest.approx(steps.median() + 0.5)
+    shared = data[["t_seeding_ms", "t_finding_ms", "t_fitting_ms"]].sum(axis=1)
+    assert row["t_reco_ms"] == pytest.approx(shared.median())
     assert row["t_event_lo_ms"] <= row["t_event_ms"] <= row["t_event_hi_ms"]
     assert row["t_event_err_ms"] == pytest.approx(
         1.2533 * 0.5 * (row["t_event_hi_ms"] - row["t_event_lo_ms"]) / np.sqrt(10))
@@ -54,6 +56,7 @@ def test_summarize_hough(tmp_path):
                              traccc=False)
     row = timing.summarize(path)
     # 1 ms of reading, 0.5 ms of output
+    assert row["t_reco_ms"] == pytest.approx(row["t_hough_ms"])
     assert "n_seeds" not in row and row["t_event_ms"] == pytest.approx(row["t_hough_ms"] + 1.5)
 
 
@@ -100,6 +103,7 @@ def summaries():
                     rows.append({"backend": backend, "layers": layers, "particles": particles,
                                  "threads": threads, "threads_used": threads,
                                  "t_event_ms": scale * (5.0 + layers + 0.1 * particles) * threads,
+                                 "t_reco_ms": 2 * scale * (layers + 0.1 * particles) * threads,
                                  "events_per_s": rate / scale})
     return pd.DataFrame(rows)
 
@@ -124,8 +128,9 @@ def test_gpu_occupancy():
 
 
 def test_ratio_map():
-    """traccc is 4 times faster in time per event, output included, and in throughput."""
+    """traccc is 4 times faster in the shared steps, whatever the rest of the event."""
     table = summaries()
+    table.loc[table["backend"] == "hough", "t_event_ms"] *= 10
     ratios = timing.ratio_map(table, timing.best_throughput(table), "traccc", "hough")
     assert len(ratios) == 4
     assert ratios["latency_gain"].tolist() == pytest.approx([4.0] * 4)

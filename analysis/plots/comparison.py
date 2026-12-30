@@ -56,7 +56,7 @@ def timing_ratios(ratios, numerator, denominator):
     if ratios.empty:
         return None
     fig, axes = plt.subplots(1, 2, figsize=(15, 0.6 * ratios["layers"].nunique() + 3.5))
-    titles = {"latency_gain": "Total time per event, fewest threads",
+    titles = {"latency_gain": "Time of the shared steps, fewest threads",
               "throughput_gain": "Best throughput"}
     for ax, (column, title) in zip(axes, titles.items()):
         draw.heatmap(ax, _grid(ratios, column), log=True, cmap="RdBu", min_limit=0.05,

@@ -113,9 +113,11 @@ def summarize(path):
         Run name and particles, events, median sizes, median, 16-84% band
         and error of the median of the time of the event (``t_event``, from
         its start to its end: file reading, complete chain and output),
-        median of every step and of the output (``t_output``, the part of
-        ``t_event`` outside the `EVENT_STEPS`: the writing of the files and
-        the little untimed work between the steps), throughput, threads used
+        median of the time from the spacepoints to the tracks (``t_reco``,
+        the `STEPS`, the only ones shared by the backends), median of every
+        step and of the output (``t_output``, the part of ``t_event`` outside
+        the `EVENT_STEPS`: the writing of the files and the little untimed
+        work between the steps), throughput, threads used
         and their busy fraction. Without the start and end of the events
         ``t_event`` is the sum of the steps, without the output.
 
@@ -139,6 +141,7 @@ def summarize(path):
     low, high = time.quantile(0.16), time.quantile(0.84)
     row.update({"t_event_ms": time.median(), "t_event_lo_ms": low, "t_event_hi_ms": high,
                 "t_event_err_ms": float(median_error(0.5 * (high - low), len(data)))})
+    row["t_reco_ms"] = data[[c for c in STEPS if c in data.columns]].sum(axis=1).median()
     for column in [*SIZE_COLUMNS, *EVENT_STEPS]:
         if column in data.columns:
             row[column] = data[column].median()
@@ -279,15 +282,15 @@ def ratio_map(table, best, numerator, denominator):
     -------
     pandas.DataFrame
         layers, particles, latency_gain (time per event of the denominator
-        over the one of the numerator, with the fewest threads, for the
-        whole event: file reading, all the steps and output) and
+        over the one of the numerator, with the fewest threads, only for the
+        `STEPS` from the spacepoints to the tracks, shared by the backends) and
         throughput_gain (best throughput of the numerator over the one of
         the denominator); above 1 the numerator is faster.
     """
     keys = ["layers", "particles"]
     single = fewest_threads(table)
-    t_num = single[single["backend"] == numerator].set_index(keys)["t_event_ms"]
-    t_den = single[single["backend"] == denominator].set_index(keys)["t_event_ms"]
+    t_num = single[single["backend"] == numerator].set_index(keys)["t_reco_ms"]
+    t_den = single[single["backend"] == denominator].set_index(keys)["t_reco_ms"]
     r_num = best[best["backend"] == numerator].set_index(keys)["best_events_per_s"]
     r_den = best[best["backend"] == denominator].set_index(keys)["best_events_per_s"]
     out = pd.DataFrame({"latency_gain": t_den / t_num, "throughput_gain": r_num / r_den})
