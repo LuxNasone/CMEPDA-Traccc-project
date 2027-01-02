@@ -1,7 +1,8 @@
 /**
  * @file traccc_csv_writer.hpp
  * @brief Writes the spacepoints and the reconstructed tracks of an event
- *        to CSV files.
+ *        to CSV files, and the sizes and times of all the events to
+ *        performance.csv and to the log.
  */
 #pragma once
 
@@ -12,17 +13,50 @@
 #include "traccc/edm/track_constituent_link.hpp"
 #include "traccc/edm/track_container.hpp"
 #include "traccc/io/utils.hpp"
+#include "traccc/utils/logging.hpp"
 
 // System include(s).
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace reco {
+
+/// @brief Times taken by each step of the traccc reconstruction of one event [ms]
+struct event_times {
+    double read = 0.;            ///< Reading the cells from file
+    double h2d = 0.;             ///< Host -> device copy
+    double clusterization = 0.;  ///< Clusterization of the cells
+    double spacepoints = 0.;     ///< Spacepoint formation
+    double seeding = 0.;         ///< Seeding
+    double params = 0.;          ///< Track parameter estimation
+    double finding = 0.;         ///< Track finding (CKF)
+    double fitting = 0.;         ///< Track fitting
+    double wall = 0.;            ///< Global time of the event, from reading to fitting
+    double d2h = 0.;             ///< Device -> host copy
+};
+
+/// @brief Output structure: all the relevant information of one event for the data analysis
+struct event_result {
+    std::size_t event = 0;            ///< Event ID
+    unsigned int thread = 0;          ///< Thread ID
+    unsigned int device = 0;          ///< GPU on which the event was processed
+    std::size_t n_cells = 0;          ///< Number of cells from the digitization
+    std::size_t n_measurements = 0;   ///< Number of measurements from the clusterization
+    std::size_t n_spacepoints = 0;    ///< Number of spacepoints
+    std::size_t n_seeds = 0;          ///< Number of seeds
+    std::size_t n_found_tracks = 0;   ///< Number of found tracks
+    std::size_t n_fitted_tracks = 0;  ///< Number of fitted tracks
+    event_times times;                ///< Times of the reconstruction steps
+    double t_start = 0.;              ///< Start of the event, from the start of the event loop [ms]
+    double t_end = 0.;                ///< End of the event, from the start of the event loop [ms]
+};
 
 /**
  * @brief Writes two files in @p directory for event @p event:
@@ -135,4 +169,89 @@ inline void write_spacepoints_csv(std::string_view directory, std::size_t event,
     }
 }
 
+/**
+ * @brief Writes `performance.csv` in @p output_dir: one row per event, with its sizes and times.
+ * @param output_dir : Output folder (it must exist).
+ * @param backend : Name of the backend.
+ * @param results : Results of the events.
+ * @param n_threads : Number of threads used.
+ * @param n_gpus : Number of GPUs used.
+ * @throws std::runtime_error if the file cannot be opened.
+ */
+inline void write_performance_csv(const std::string& output_dir, std::string_view backend, const std::vector<event_result>& results, unsigned int n_threads, unsigned int n_gpus) {
+    const std::string perf_path = output_dir + "/performance.csv";
+    std::ofstream perf_file{perf_path};
+    if (!perf_file) {throw std::runtime_error("Cannot open " + perf_path);}
+
+    perf_file << "backend,event,n_cells,n_measurements,n_spacepoints,n_seeds,n_found_tracks,n_fitted_tracks,t_read_ms,t_h2d_ms,t_clusterization_ms,t_spacepoints_ms,t_seeding_ms,t_params_ms,t_finding_ms,t_fitting_ms,t_wall_ms,t_d2h_ms,n_threads,thread,t_start_ms,t_end_ms,n_gpus,device\n";
+
+    for (const event_result& r : results) {
+        const event_times& t = r.times;
+        perf_file << backend << ',' << r.event << ',' << r.n_cells << ',' << r.n_measurements << ',' << r.n_spacepoints << ',' << r.n_seeds << ',' << r.n_found_tracks << ','
+                  << r.n_fitted_tracks << ',' << t.read << ',' << t.h2d << ',' << t.clusterization << ',' << t.spacepoints << ',' << t.seeding << ',' << t.params << ',' << t.finding << ','
+                  << t.fitting << ',' << t.wall << ',' << t.d2h << ','<< n_threads << ',' << r.thread << ',' << r.t_start << ',' << r.t_end << ',' << n_gpus << ',' << r.device << '\n';
+    }
 }
+
+/**
+ * @brief Prints the total sizes and times of the events, and the speed of the event loop.
+ * @param log : Logger on which the messages are printed.
+ * @param backend : Name of the backend.
+ * @param results : Results of the events.
+ * @param loop_ms : Duration of the event loop [ms].
+ * @param n_threads : Number of threads used.
+ * @param n_gpus : Number of GPUs used.
+ */
+inline void print_summary(const traccc::Logger& log, std::string_view backend, const std::vector<event_result>& results, double loop_ms, unsigned int n_threads, unsigned int n_gpus) {
+    // Name used by the TRACCC_INFO macro
+    const auto logger = [&log]() -> const traccc::Logger& {return log;};
+
+    std::uint64_t n_cells = 0, n_measurements = 0, n_spacepoints = 0, n_seeds = 0, n_found_tracks = 0, n_fitted_tracks = 0;
+    event_times total;
+    for (const event_result& r : results) {
+        const event_times& t = r.times;
+        n_cells += r.n_cells;
+        n_measurements += r.n_measurements;
+        n_spacepoints += r.n_spacepoints;
+        n_seeds += r.n_seeds;
+        n_found_tracks += r.n_found_tracks;
+        n_fitted_tracks += r.n_fitted_tracks;
+        total.read += t.read;
+        total.h2d += t.h2d;
+        total.clusterization += t.clusterization;
+        total.spacepoints += t.spacepoints;
+        total.seeding += t.seeding;
+        total.params += t.params;
+        total.finding += t.finding;
+        total.fitting += t.fitting;
+        total.wall += t.wall;
+        total.d2h += t.d2h;
+    }
+
+    TRACCC_INFO("==> Statistics (" << backend << ") ... ");
+    TRACCC_INFO("- read    " << n_cells << " cells");
+    TRACCC_INFO("- created " << n_measurements << " measurements");
+    TRACCC_INFO("- created " << n_spacepoints << " spacepoints");
+    TRACCC_INFO("- created " << n_seeds << " seeds");
+    TRACCC_INFO("- found   " << n_found_tracks << " tracks");
+    TRACCC_INFO("- fitted  " << n_fitted_tracks << " tracks");
+    TRACCC_INFO("==> Times summed over the events (ms):");
+    TRACCC_INFO("  File reading         " << total.read);
+    TRACCC_INFO("  H2D copy             " << total.h2d);
+    TRACCC_INFO("  Clusterization       " << total.clusterization);
+    TRACCC_INFO("  Spacepoint formation " << total.spacepoints);
+    TRACCC_INFO("  Seeding              " << total.seeding);
+    TRACCC_INFO("  Track params         " << total.params);
+    TRACCC_INFO("  Track finding        " << total.finding);
+    TRACCC_INFO("  Track fitting        " << total.fitting);
+    TRACCC_INFO("  Wall time            " << total.wall);
+    TRACCC_INFO("  D2H copy             " << total.d2h);
+    TRACCC_INFO("==> Event loop: " << loop_ms << " ms for " << results.size()
+                                   << " events with " << n_threads
+                                   << " thread(s) on " << n_gpus << " GPU(s) -> "
+                                   << (loop_ms > 0. ? 1000. * static_cast<double>(results.size()) / loop_ms
+                                                    : 0.)
+                                   << " events/s");
+}
+
+}  // namespace reco

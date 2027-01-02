@@ -79,6 +79,28 @@ inline circle cell_circle(double phi0, double kappa) {
 }
 
 /**
+ * @brief Keeps, for every module, the hit closest to a circle, if it is within a tolerance.
+ * @param pts All the points; only those listed in @p hits are used.
+ * @param c Circle from which the distances are computed.
+ * @param tolerance Function that gives the max distance of a point from the circle [mm]
+ * @return The hits kept, sorted by module
+ */
+template <typename F>
+std::vector<std::size_t> closest_per_module(const std::vector<point>& pts, std::vector<std::size_t> hits, const circle& c, const F& tolerance) {
+    std::sort(hits.begin(), hits.end(), [&](std::size_t a, std::size_t b) {
+        if (pts[a].module != pts[b].module) {return pts[a].module < pts[b].module;}
+        return residual_xy(pts[a], c) < residual_xy(pts[b], c);
+    });
+
+    std::vector<std::size_t> kept;
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+        const bool first_of_module = i == 0 || pts[hits[i]].module != pts[hits[i - 1]].module;
+        if (first_of_module && residual_xy(pts[hits[i]], c) <= tolerance(pts[hits[i]])) {kept.push_back(hits[i]);}
+    }
+    return kept;
+}
+
+/**
  * @brief Fits the hits of a candidate cell: keeps, for every module, the hit closest to the circle of the cell, then fits, removes the outliers and fits again; fills the track parameters.
  * @param phi0, kappa, phi_bin Parameters and width of the cell
  * @return false if too few hits are left or the track is outside the vertex region
@@ -86,37 +108,13 @@ inline circle cell_circle(double phi0, double kappa) {
 inline bool fit_track(const std::vector<point>& pts, std::vector<std::size_t> hits, double phi0, double kappa, double phi_bin, const config& cfg, track& out) {
 
     circle c = cell_circle(phi0, kappa);
-    {
-        std::sort(hits.begin(), hits.end(), [&](std::size_t a, std::size_t b) {
-            if (pts[a].module != pts[b].module) {return pts[a].module < pts[b].module;}
-            return residual_xy(pts[a], c) < residual_xy(pts[b], c);
-        });
-
-        std::vector<std::size_t> kept;
-
-        for (std::size_t i = 0; i < hits.size(); ++i) {
-            const bool first_of_module = i == 0 || pts[hits[i]].module != pts[hits[i - 1]].module;
-            const double tolerance = std::hypot(pts[hits[i]].x, pts[hits[i]].y) * phi_bin;
-            if (first_of_module && residual_xy(pts[hits[i]], c) <= tolerance) {kept.push_back(hits[i]);}
-        }
-
-        hits = std::move(kept);
-    }
+    hits = closest_per_module(pts, std::move(hits), c, [&](const point& p) {return std::hypot(p.x, p.y) * phi_bin;});
 
     for (int iteration = 0; iteration < 5; ++iteration) {
         c = fit_circle(pts, hits);
         if (!c.valid) {return false;}
 
-        std::vector<std::size_t> kept;
-        std::sort(hits.begin(), hits.end(), [&](std::size_t a, std::size_t b) {
-            if (pts[a].module != pts[b].module) {return pts[a].module < pts[b].module;}
-            return residual_xy(pts[a], c) < residual_xy(pts[b], c);
-        });
-
-        for (std::size_t i = 0; i < hits.size(); ++i) {
-            const bool first_of_module = i == 0 || pts[hits[i]].module != pts[hits[i - 1]].module;
-            if (first_of_module && residual_xy(pts[hits[i]], c) <= cfg.max_residual_xy_mm) {kept.push_back(hits[i]);}
-        }
+        std::vector<std::size_t> kept = closest_per_module(pts, hits, c, [&](const point&) {return cfg.max_residual_xy_mm;});
         const bool changed = kept.size() != hits.size();
         hits = std::move(kept);
         if (!changed) {break;}
@@ -231,22 +229,148 @@ inline config read_config(const std::string& path, bool check = true) {
     if (!file) {throw std::runtime_error("Cannot open the Hough configuration " + path);}
 
     config cfg;
-    std::string raw;
-    unsigned int number = 0;
-    while (std::getline(file, raw)) {
-        ++number;
-        const std::string line = utils::trim(raw.substr(0, raw.find('#')));
-        if (line.empty()) {continue;}
-        const auto equal = line.find('=');
-        if (equal == std::string::npos) {throw std::runtime_error(path + ":" + std::to_string(number) + ": invalid line: " + line);}
-
-        const std::string key = utils::trim(line.substr(0, equal));
-        const std::string value = utils::trim(line.substr(equal + 1));
-        if (!set_option(cfg, key, value)) {throw std::runtime_error(path + ":" + std::to_string(number) + ": unknown key: " + key);}
-    }
+    const auto where = [&](unsigned int number) {return path + ":" + std::to_string(number);};
+    utils::read_key_values(file,
+        [&](unsigned int number, const std::string& key, const std::string& value) {
+            if (!set_option(cfg, key, value)) {throw std::runtime_error(where(number) + ": unknown key: " + key);}
+        },
+        [&](unsigned int number, const std::string& line) {throw std::runtime_error(where(number) + ": invalid line: " + line);});
     if (check) {validate(cfg, path);}
     return cfg;
 }
+
+namespace detail {
+
+// Binning: n_kappa rows (cell centres from -kappa_max to +kappa_max) times
+// n_phi columns covering [-pi, pi); the slices of cot(theta) are unbounded.
+struct binning {
+    std::size_t n_phi;    ///< Number of columns (phi0)
+    double phi_bin;       ///< Width of a column [rad]
+    std::size_t half;     ///< Row of kappa = 0
+    std::size_t n_kappa;  ///< Number of rows (kappa)
+    double kappa_bin;     ///< Width of a row [mm^{-1}]
+
+    explicit binning(const config& cfg)
+        : n_phi(static_cast<std::size_t>(std::ceil(360. / cfg.phi_bin_deg))),
+          phi_bin(2. * std::numbers::pi / static_cast<double>(n_phi)),
+          half(static_cast<std::size_t>(std::ceil(cfg.kappa_max_per_mm() / cfg.kappa_bin_per_mm))),
+          n_kappa(2 * half + 1),
+          kappa_bin(cfg.kappa_bin_per_mm) {}
+
+    /// @brief Curvature at the centre of row @p k [mm^{-1}]
+    double kappa_of(std::size_t k) const {return (static_cast<double>(k) - static_cast<double>(half)) * kappa_bin;}
+
+    /// @brief Direction at the centre of a column [rad]
+    double phi_of(std::size_t column) const {return -std::numbers::pi + (static_cast<double>(column) + 0.5) * phi_bin;}
+
+    /// @brief Key of a cell in its row
+    std::int64_t key(long slice, std::size_t column) const {
+        return static_cast<std::int64_t>(slice) * static_cast<std::int64_t>(n_phi) +
+               static_cast<std::int64_t>(column);
+    }
+};
+
+/// One cell of a row of the accumulator.
+struct cell {
+    long slice = 0;                    ///< Slice of cot(theta)
+    std::size_t column = 0;            ///< Column of phi0
+    std::vector<std::uint32_t> votes;  ///< Hits that voted for the cell
+    unsigned int score = 0;            ///< Different modules among the votes
+};
+using row = std::unordered_map<std::int64_t, cell>;
+
+// Votes of row k. A hit votes in its cell and in the neighbours closer to
+// its exact phi0 and cot(theta), so that a track on a cell border is not split.
+inline void fill_row(std::size_t k, const std::vector<point>& pts, const std::vector<double>& radius, const std::vector<double>& azimuth, const binning& bins, const config& cfg, row& cells) {
+    constexpr double pi = std::numbers::pi;
+    const std::size_t n_phi = bins.n_phi;
+
+    cells.clear();
+    const double kappa = bins.kappa_of(k);
+    for (std::size_t h = 0; h < pts.size(); ++h) {
+
+        const double r = radius[h];
+        if (r <= 0.) {continue;}
+
+        const double sine = r * kappa / 2.;
+        if (std::abs(sine) >= 1.) {continue;}
+
+        const double phi_position = (utils::wrap(azimuth[h] - std::asin(sine)) + pi) / bins.phi_bin;
+        const std::size_t j = static_cast<std::size_t>(phi_position) % n_phi;
+        const std::size_t j_other = phi_position - std::floor(phi_position) < 0.5 ? (j + n_phi - 1) % n_phi : (j + 1) % n_phi;
+        
+        const double arc = kappa == 0. ? r : 2. * std::asin(sine) / kappa;
+        const double cot_position = pts[h].z / arc / cfg.cot_theta_bin;
+        const long t = static_cast<long>(std::floor(cot_position));
+        const long t_other = cot_position - std::floor(cot_position) < 0.5 ? t - 1 : t + 1;
+
+        for (const long slice : {t, t_other}) {
+            for (const std::size_t column : {j, j_other}) {
+                cell& c = cells[bins.key(slice, column)];
+                c.slice = slice;
+                c.column = column;
+                c.votes.push_back(static_cast<std::uint32_t>(h));
+            }
+        }
+    }
+    for (auto& entry : cells) {
+        cell& c = entry.second;
+        if (c.votes.size() >= cfg.min_modules) {
+            std::vector<std::size_t> hits(c.votes.begin(), c.votes.end());
+            c.score = count_modules(pts, hits);
+        }
+    }
+}
+
+/**
+ * @brief Checks if a cell of row @p k is a local maximum among its neighbours in kappa and phi0, in the same slice of cot(theta).
+ *        Between cells with the same score the first one wins.
+ * @param previous, current, next : rows k - 1, k and k + 1
+ */
+inline bool is_peak(const cell& c, std::size_t k, const row& previous, const row& current, const row& next, const binning& bins) {
+    const std::size_t n_phi = bins.n_phi;
+    const std::size_t index = k * n_phi + c.column;
+    for (int dk = -1; dk <= 1; ++dk) {
+        if ((dk < 0 && k == 0) || (dk > 0 && k + 1 == bins.n_kappa)) {continue;}
+        const row& neighbours = dk < 0 ? previous : (dk == 0 ? current : next);
+        const std::size_t kk = static_cast<std::size_t>(static_cast<long>(k) + dk);
+        for (int dj = -1; dj <= 1; ++dj) {
+            if (dk == 0 && dj == 0) {continue;}
+            const std::size_t jj = (c.column + n_phi + static_cast<std::size_t>(dj + 1) - 1) % n_phi;
+            const auto found = neighbours.find(bins.key(c.slice, jj));
+            if (found == neighbours.end()) {continue;}
+            const unsigned int other = found->second.score;
+            if (other > c.score || (other == c.score && kk * n_phi + jj < index)) {return false;}
+        }
+    }
+    return true;
+}
+
+// Duplicates: best candidates first, then drop those sharing too many hits
+// with the tracks already accepted. The last criterion (the hits) only
+// makes the order, and so the result, independent of the order of the cells.
+inline std::vector<track> remove_duplicates(std::vector<track> candidates, const config& cfg) {
+    std::sort(candidates.begin(), candidates.end(), [](const track& a, const track& b) {
+        
+        if (a.hits.size() != b.hits.size()) {return a.hits.size() > b.hits.size();}
+
+        if (a.rms_xy_mm != b.rms_xy_mm) {return a.rms_xy_mm < b.rms_xy_mm;}
+
+        return a.hits < b.hits;
+    });
+    std::vector<track> accepted;
+    std::unordered_set<std::size_t> used;
+    for (track& t : candidates) {
+        std::size_t shared = 0;
+        for (std::size_t h : t.hits) {shared += used.count(h);}
+        if (static_cast<double>(shared) > cfg.max_shared_fraction * static_cast<double>(t.hits.size())) {continue;}
+        used.insert(t.hits.begin(), t.hits.end());
+        accepted.push_back(std::move(t));
+    }
+    return accepted;
+}
+
+}  // namespace detail
 
 /**
  * @brief Finds and fits the tracks of one event.
@@ -267,7 +391,6 @@ inline config read_config(const std::string& path, bool check = true) {
  * @return The tracks, best first (more hits, then smaller residuals).
  */
 inline std::vector<track> find_tracks(const std::vector<point>& pts, const config& cfg) {
-    constexpr double pi = std::numbers::pi;
 
     // Transverse radius and azimuth of every hit, computed once.
     std::vector<double> radius(pts.size()), azimuth(pts.size());
@@ -276,130 +399,32 @@ inline std::vector<track> find_tracks(const std::vector<point>& pts, const confi
         azimuth[h] = std::atan2(pts[h].y, pts[h].x);
     }
 
-    // Binning: n_kappa rows (cell centres from -kappa_max to +kappa_max) times
-    // n_phi columns covering [-pi, pi); the slices of cot(theta) are unbounded.
-    const std::size_t n_phi = static_cast<std::size_t>(
-        std::ceil(360. / cfg.phi_bin_deg));
-    const double phi_bin = 2. * pi / static_cast<double>(n_phi);
-    const std::size_t half = static_cast<std::size_t>(std::ceil(cfg.kappa_max_per_mm() / cfg.kappa_bin_per_mm));
-    const std::size_t n_kappa = 2 * half + 1;
-    const auto kappa_of = [&](std::size_t k) {
-        return (static_cast<double>(k) - static_cast<double>(half)) * cfg.kappa_bin_per_mm;
-    };
-
-    /// One cell of a row of the accumulator.
-    struct cell {
-        long slice = 0;                    ///< Slice of cot(theta)
-        std::size_t column = 0;            ///< Column of phi0
-        std::vector<std::uint32_t> votes;  ///< Hits that voted for the cell
-        unsigned int score = 0;            ///< Different modules among the votes
-    };
-    using row = std::unordered_map<std::int64_t, cell>;
-    const auto key = [n_phi](long slice, std::size_t column) {
-        return static_cast<std::int64_t>(slice) * static_cast<std::int64_t>(n_phi) +
-               static_cast<std::int64_t>(column);
-    };
-
-    // Votes of row k. A hit votes in its cell and in the neighbours closer to
-    // its exact phi0 and cot(theta), so that a track on a cell border is not split.
-    const auto fill = [&](std::size_t k, row& cells) {
-        cells.clear();
-        const double kappa = kappa_of(k);
-        for (std::size_t h = 0; h < pts.size(); ++h) {
-
-            const double r = radius[h];
-            if (r <= 0.) {continue;}
-
-            const double sine = r * kappa / 2.;
-            if (std::abs(sine) >= 1.) {continue;}
-
-            const double phi_position = (utils::wrap(azimuth[h] - std::asin(sine)) + pi) / phi_bin;
-            const std::size_t j = static_cast<std::size_t>(phi_position) % n_phi;
-            const std::size_t j_other = phi_position - std::floor(phi_position) < 0.5 ? (j + n_phi - 1) % n_phi : (j + 1) % n_phi;
-            
-            const double arc = kappa == 0. ? r : 2. * std::asin(sine) / kappa;
-            const double cot_position = pts[h].z / arc / cfg.cot_theta_bin;
-            const long t = static_cast<long>(std::floor(cot_position));
-            const long t_other = cot_position - std::floor(cot_position) < 0.5 ? t - 1 : t + 1;
-
-            for (const long slice : {t, t_other}) {
-                for (const std::size_t column : {j, j_other}) {
-                    cell& c = cells[key(slice, column)];
-                    c.slice = slice;
-                    c.column = column;
-                    c.votes.push_back(static_cast<std::uint32_t>(h));
-                }
-            }
-        }
-        for (auto& entry : cells) {
-            cell& c = entry.second;
-            if (c.votes.size() >= cfg.min_modules) {
-                std::vector<std::size_t> hits(c.votes.begin(), c.votes.end());
-                c.score = detail::count_modules(pts, hits);
-            }
-        }
-    };
+    const detail::binning bins(cfg);
+    const auto fill = [&](std::size_t k, detail::row& cells) {detail::fill_row(k, pts, radius, azimuth, bins, cfg, cells);};
 
     std::vector<track> candidates;
-    row previous, current, next;
+    detail::row previous, current, next;
     fill(0, current);
-    if (n_kappa > 1) {fill(1, next);}
-    for (std::size_t k = 0; k < n_kappa; ++k) {
+    if (bins.n_kappa > 1) {fill(1, next);}
+    for (std::size_t k = 0; k < bins.n_kappa; ++k) {
         for (const auto& entry : current) {
-            const cell& c = entry.second;
-            if (c.score < cfg.min_modules) {continue;}
-            const std::size_t index = k * n_phi + c.column;
-            bool peak = true;
-            for (int dk = -1; dk <= 1 && peak; ++dk) {
-                if ((dk < 0 && k == 0) || (dk > 0 && k + 1 == n_kappa)) {continue;}
-                const row& neighbours = dk < 0 ? previous : (dk == 0 ? current : next);
-                const std::size_t kk = static_cast<std::size_t>(static_cast<long>(k) + dk);
-                for (int dj = -1; dj <= 1 && peak; ++dj) {
-                    if (dk == 0 && dj == 0) {continue;}
-                    const std::size_t jj = (c.column + n_phi + static_cast<std::size_t>(dj + 1) - 1) % n_phi;
-                    const auto found = neighbours.find(key(c.slice, jj));
-                    if (found == neighbours.end()) {continue;}
-                    const unsigned int other = found->second.score;
-                    if (other > c.score || (other == c.score && kk * n_phi + jj < index)) {peak = false;}
-                }
-            }
-            if (!peak) {continue;}
+            const detail::cell& c = entry.second;
+            if (c.score < cfg.min_modules || !detail::is_peak(c, k, previous, current, next, bins)) {continue;}
             std::vector<std::size_t> hits(c.votes.begin(), c.votes.end());
             std::sort(hits.begin(), hits.end());
             hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
-            const double phi0 = -pi + (static_cast<double>(c.column) + 0.5) * phi_bin;
             track t;
-            if (detail::fit_track(pts, std::move(hits), phi0, kappa_of(k), phi_bin, cfg, t)) {candidates.push_back(std::move(t));}
+            if (detail::fit_track(pts, std::move(hits), bins.phi_of(c.column), bins.kappa_of(k), bins.phi_bin, cfg, t)) {candidates.push_back(std::move(t));}
         }
         std::swap(previous, current);
         std::swap(current, next);
         next.clear();
-        if (k + 2 < n_kappa) {
+        if (k + 2 < bins.n_kappa) {
             fill(k + 2, next);
         }
     }
 
-    // Duplicates: best candidates first, then drop those sharing too many hits
-    // with the tracks already accepted. The last criterion (the hits) only
-    // makes the order, and so the result, independent of the order of the cells.
-    std::sort(candidates.begin(), candidates.end(), [](const track& a, const track& b) {
-        
-        if (a.hits.size() != b.hits.size()) {return a.hits.size() > b.hits.size();}
-
-        if (a.rms_xy_mm != b.rms_xy_mm) {return a.rms_xy_mm < b.rms_xy_mm;}
-
-        return a.hits < b.hits;
-    });
-    std::vector<track> accepted;
-    std::unordered_set<std::size_t> used;
-    for (track& t : candidates) {
-        std::size_t shared = 0;
-        for (std::size_t h : t.hits) {shared += used.count(h);}
-        if (static_cast<double>(shared) > cfg.max_shared_fraction * static_cast<double>(t.hits.size())) {continue;}
-        used.insert(t.hits.begin(), t.hits.end());
-        accepted.push_back(std::move(t));
-    }
-    return accepted;
+    return detail::remove_duplicates(std::move(candidates), cfg);
 }
 
 }  // namespace hough

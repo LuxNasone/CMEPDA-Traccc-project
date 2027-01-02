@@ -92,16 +92,7 @@ toy_config read_config(const std::string& path) {
   }
 
   toy_config cfg;
-  std::string line;
-  while (std::getline(file, line)) {
-    line = utils::trim(line.substr(0u, line.find('#')));
-    if (line.empty()) {continue;}
-
-    const auto separator = line.find('=');
-    if (separator == std::string::npos) {throw std::runtime_error("Invalid line: " + line);}
-    const std::string key = utils::trim(line.substr(0u, separator));
-    const std::string value = utils::trim(line.substr(separator + 1u));
-
+  utils::read_key_values(file, [&](unsigned int, const std::string& key, const std::string& value) {
     try {
       if (key == "barrel") {cfg.barrel = static_cast<unsigned int>(std::stoul(value));} 
       else if (key == "endcap") {cfg.endcap = static_cast<unsigned int>(std::stoul(value));}  
@@ -114,7 +105,7 @@ toy_config read_config(const std::string& path) {
       else if (key == "thickness-um") {cfg.thickness_um = utils::to_double(key, value);}
       else {cfg.traccc_args.push_back("--" + key + "=" + value);}
     } catch (const std::exception&) {throw std::runtime_error("Invalid value for " + key + ": " + value);}
-  }
+  }, [](unsigned int, const std::string& line) {throw std::runtime_error("Invalid line: " + line);});
 
   // In the detray toy detector the beam pipe is in a volume of radius 25 mm
   if (cfg.beampipe_radius_mm <= 0. || cfg.beampipe_radius_mm >= 25.) {throw std::runtime_error("beampipe-radius-mm must be between 0 and 25 (excluded)");}
@@ -122,29 +113,17 @@ toy_config read_config(const std::string& path) {
   return cfg;
 }
 
+using uniform_gen_t = detray::detail::random_numbers<scalar, std::uniform_real_distribution<scalar>>;
+using generator_type = detray::random_track_generator<traccc::free_track_parameters<>, uniform_gen_t>;
+
 /**
-  * @brief Builds the detector simulation, simulating a collider-like cylindrical geometry
+  * @brief Geometry of the detector: number and position of the layers, beam pipe, thickness of the modules
   * @param cfg : (const toy_config) configuration object containing the configuration parameters
-  * @param generation_opts : (const traccc::opts::generation) traccc object that stores the generator properties
-  * @param output_opts : (const traccc::opts::output_data) traccc object that stores output directory path
-  * @param propagation_opts : (const traccc::opts::track_propagation) traccc object that stores propagation properties
-  * @return 0 if no error is found
+  * @throws std::invalid_argument if barrel-radii and barrel-phi-modules do not have one value per barrel layer
+  * @return the configuration of the detray toy detector
   */
 
-int simulate(const toy_config& cfg,
-             const traccc::opts::generation& generation_opts,
-             const traccc::opts::output_data& output_opts,
-             const traccc::opts::track_propagation& propagation_opts) {
-
-  using uniform_gen_t = detray::detail::random_numbers<scalar, std::uniform_real_distribution<scalar>>;
-
-  vecmem::host_memory_resource host_mr;
-
-  using detector_type = detray::detector_host_t<traccc::toy_detector>;
-
-  using b_field_t = covfie::field<traccc::const_bfield_backend_t<scalar>>;
-  const vector3 B{0.f, 0.f, static_cast<scalar>(cfg.bfield_tesla) * traccc::unit<scalar>::T};
-  b_field_t field = traccc::construct_const_bfield(B).as_field<traccc::const_bfield_backend_t<scalar>>();
+detray::toy_det_config<scalar> make_detector_config(const toy_config& cfg) {
 
   detray::toy_det_config<scalar> toy_cfg{};
   toy_cfg.n_brl_layers(cfg.barrel).n_edc_layers(cfg.endcap);
@@ -164,9 +143,19 @@ int simulate(const toy_config& cfg,
   }
   toy_cfg.m_barrel_layer_radii.front() = static_cast<scalar>(cfg.beampipe_radius_mm) * mm;
   toy_cfg.module_mat_thickness(static_cast<scalar>(cfg.thickness_um / 1000.) * mm);
-  const auto [det, name_map] = detray::build_toy_detector<traccc::default_algebra>(host_mr, toy_cfg);
 
-  using generator_type = detray::random_track_generator<traccc::free_track_parameters<>, uniform_gen_t>;
+  return toy_cfg;
+}
+
+/**
+  * @brief Properties of the generated particles: number, vertex, angles, momentum and seed
+  * @param cfg : (const toy_config) configuration object containing the configuration parameters
+  * @param generation_opts : (const traccc::opts::generation) traccc object that stores the generator properties
+  * @return the configuration of the detray track generator
+  */
+
+generator_type::configuration make_generator_config(const toy_config& cfg, const traccc::opts::generation& generation_opts) {
+
   generator_type::configuration gen_cfg{};
   gen_cfg.n_tracks(generation_opts.gen_nparticles);
   gen_cfg.origin(traccc::point3{generation_opts.vertex[0], generation_opts.vertex[1], generation_opts.vertex[2]});
@@ -177,7 +166,34 @@ int simulate(const toy_config& cfg,
 
   if (cfg.seed != 0u) {gen_cfg.seed(cfg.seed);}
 
-  generator_type generator(gen_cfg);
+  return gen_cfg;
+}
+
+/**
+  * @brief Builds the detector simulation, simulating a collider-like cylindrical geometry
+  * @param cfg : (const toy_config) configuration object containing the configuration parameters
+  * @param generation_opts : (const traccc::opts::generation) traccc object that stores the generator properties
+  * @param output_opts : (const traccc::opts::output_data) traccc object that stores output directory path
+  * @param propagation_opts : (const traccc::opts::track_propagation) traccc object that stores propagation properties
+  * @return 0 if no error is found
+  */
+
+int simulate(const toy_config& cfg,
+             const traccc::opts::generation& generation_opts,
+             const traccc::opts::output_data& output_opts,
+             const traccc::opts::track_propagation& propagation_opts) {
+
+  vecmem::host_memory_resource host_mr;
+
+  using detector_type = detray::detector_host_t<traccc::toy_detector>;
+
+  using b_field_t = covfie::field<traccc::const_bfield_backend_t<scalar>>;
+  const vector3 B{0.f, 0.f, static_cast<scalar>(cfg.bfield_tesla) * traccc::unit<scalar>::T};
+  b_field_t field = traccc::construct_const_bfield(B).as_field<traccc::const_bfield_backend_t<scalar>>();
+
+  const auto [det, name_map] = detray::build_toy_detector<traccc::default_algebra>(host_mr, make_detector_config(cfg));
+
+  generator_type generator(make_generator_config(cfg, generation_opts));
 
   const scalar smearing = static_cast<scalar>(cfg.smearing_um) * traccc::unit<scalar>::um;
   traccc::measurement_smearer<traccc::default_algebra> meas_smearer(smearing, smearing);

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <istream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -42,6 +43,29 @@ namespace utils{
     }
 
 
+    /**
+     * @brief Reads a configuration file of "key = value" lines ("#" for comments); the empty lines are skipped
+     * @param file : (std::istream) input file, already open
+     * @param use : function called for every line, in order, with its number, the key and the value
+     * @param invalid : function called for a line without "=", with its number and its text; it must throw
+     */
+
+    template <typename Use, typename Invalid>
+    void read_key_values(std::istream& file, Use&& use, Invalid&& invalid) {
+        std::string raw;
+        unsigned int number = 0;
+        while (std::getline(file, raw)) {
+            ++number;
+            const std::string line = trim(raw.substr(0, raw.find('#')));
+            if (line.empty()) {continue;}
+
+            const auto equal = line.find('=');
+            if (equal == std::string::npos) {invalid(number, line); continue;}
+
+            use(number, trim(line.substr(0, equal)), trim(line.substr(equal + 1)));
+        }
+    }
+
     inline double to_double(const std::string& key, const std::string& value) {
         std::size_t used = 0;
         double result = 0.;
@@ -80,4 +104,24 @@ namespace utils{
     inline double ms_since(clock_type::time_point start) {return std::chrono::duration<double, std::milli>(clock_type::now() - start).count();}
 
     inline double ms_between(clock_type::time_point from, clock_type::time_point to) {return std::chrono::duration<double, std::milli>(to - from).count();}
+
+    /// @brief Measures the time spent in a scope and writes it, in ms, to a double when the scope ends
+    class scope_timer {
+        public:
+
+        //Constructor : asks for the ending and starting time (now stands for when the object is created)
+        explicit scope_timer(double& out) : m_out(out), m_start(clock_type::now()) {}
+
+        // Destrcutor : sets out as the timelapse bewteen start and now at the moment of destruction
+        ~scope_timer() { m_out = ms_between(m_start, clock_type::now()); }
+
+        // Rule of three : copy and assignement operator, they block copy and copy assignement
+        scope_timer(const scope_timer&) = delete;
+        scope_timer& operator=(const scope_timer&) = delete;
+
+        private:
+
+        double& m_out;                    ///< Where the elapsed time is written [ms]
+        clock_type::time_point m_start;   ///< Start time, set at construction
+    };
 }
